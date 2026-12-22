@@ -5,18 +5,22 @@ import { extractVisibleQuiz, markVisibleQuizAnswers, type QuizChoiceSelection } 
 const AUTO_RUN_KEY = "courseAssistAutoRun";
 
 function visibleControls(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>("a[href], button, [role='button']"))
-    .filter((element) => {
-      const style = window.getComputedStyle(element);
-      const rect = element.getBoundingClientRect();
-      return style.display !== "none" && style.visibility !== "hidden" &&
-        rect.width > 0 && rect.height > 0 && !element.hasAttribute("disabled") &&
-        element.getAttribute("aria-disabled") !== "true";
-    });
+  return Array.from(document.querySelectorAll<HTMLElement>(
+    "button, [role='button'], input[type='button'], input[type='submit'], a[href]",
+  )).filter((element) => {
+    const style = window.getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return style.display !== "none" && style.visibility !== "hidden" &&
+      rect.width > 0 && rect.height > 0 &&
+      !element.hasAttribute("disabled") &&
+      element.getAttribute("aria-disabled") !== "true";
+  });
 }
 
 function controlLabel(element: HTMLElement): string {
-  return (element.innerText || element.getAttribute("aria-label") || element.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+  const inputValue = element instanceof HTMLInputElement ? element.value : "";
+  return (element.innerText || element.textContent || element.getAttribute("aria-label") ||
+    element.getAttribute("title") || inputValue).replace(/\s+/g, " ").trim();
 }
 
 function findNextControl(): HTMLElement | null {
@@ -25,20 +29,21 @@ function findNextControl(): HTMLElement | null {
 }
 
 function findReadingCompletionControl(): HTMLElement | null {
-  const complete = /^(mark as completed?|complete reading|mark complete|done|finish reading|complete)$/i;
+  const complete = /mark\s+as\s+completed?|complete\s+reading|mark\s+complete|finish\s+reading/i;
   return visibleControls().find((element) => complete.test(controlLabel(element))) ?? null;
 }
 
 function isReadingActivity(): boolean {
-  return /\/(?:reading|article)(?:\/|$)/i.test(window.location.pathname) ||
-    /reading|article/i.test(document.querySelector("main h1, main h2")?.textContent ?? "");
+  return Boolean(findReadingCompletionControl()) ||
+    /\/(?:reading|article|supplement)(?:\/|$)/i.test(window.location.pathname) ||
+    /reading|article|supplement/i.test(document.querySelector("main h1, main h2")?.textContent ?? "");
 }
 
 async function prepareReadingActivity(): Promise<void> {
   const main = document.querySelector<HTMLElement>("main");
   if (main) main.scrollTo({ top: main.scrollHeight, behavior: "instant" });
   window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
-  await new Promise((resolve) => setTimeout(resolve, 900));
+  await new Promise((resolve) => setTimeout(resolve, 350));
 }
 
 function findNextCourseActivity(): HTMLElement | null {
@@ -70,7 +75,17 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
   if (automationBusy) return { success: true, message: "Automation is already processing this activity." };
   automationBusy = true;
   try {
-    const videos = Array.from(document.querySelectorAll("video"))
+    // Prefer Coursera's own completion action whenever it is visible.
+    const readingComplete = findReadingCompletionControl();
+    if (readingComplete) {
+      readingComplete.click();
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      const nextAfterComplete = nextControlOrOutline();
+      if (nextAfterComplete) nextAfterComplete.click();
+      return { success: true, message: "Clicked Coursera's visible reading completion control." };
+    }
+
+    const videos = Array.from(document.querySelectorAll("video, audio"))
       .filter((video) => video.isConnected && Number.isFinite(video.duration) && video.duration > 1);
     const video = videos
       .map((candidate) => ({ candidate, area: candidate.getBoundingClientRect().width * candidate.getBoundingClientRect().height }))
@@ -95,7 +110,7 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
           else void browser.storage.local.set({ [AUTO_RUN_KEY]: false });
         });
       }, { once: true });
-      return { success: true, message: "Video fast-forwarded to its final second. Waiting for Coursera's ended event before advancing." };
+      return { success: true, message: "Media fast-forwarded to its final second. Waiting for its ended event before advancing." };
     }
 
     if (isReadingActivity()) {
