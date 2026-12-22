@@ -48,3 +48,5 @@ textarea { resize: vertical; min-height: 140px; line-height: 1.5; }
 .status-bar { display: flex; gap: 8px; align-items: flex-start; margin: 14px 2px 0; padding: 10px; border: 1px solid #26324b; border-radius: 9px; color: #aebbd4; background: #10182a; font-size: 10px; }
 .status-indicator { flex: 0 0 6px; width: 6px; height: 6px; margin-top: 4px; border-radius: 50%; background: #8c7dff; }
 footer { margin-top: 12px; color: #687792; font-size: 9px; text-align: center; }
+/* Video skip control */
+.video-skip-button { background: linear-gradient(100deg, #d97742, #c65365); }
