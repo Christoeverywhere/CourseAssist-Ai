@@ -265,10 +265,10 @@ function App() {
         </section>
 
         <section className="section-card">
-          <div className="section-heading"><div><h3>Course Auto-Runner</h3><p>Skip videos and advance through visible course activities</p></div><span className="mini-tag">{autoRunning ? "RUNNING" : "READY"}</span></div>
+          <div className="section-heading"><div><h3>Course Auto-Runner</h3><p>Fast-forward videos and complete visible readings</p></div><span className="mini-tag">{autoRunning ? "RUNNING" : "READY"}</span></div>
           <button className="primary-button video-skip-button" onClick={() => void startAutoRun()} disabled={videoBusy || autoRunning}>{videoBusy ? "Starting…" : "Start course automation"}</button>
           <button className="secondary-button" onClick={() => void stopAutoRun()} disabled={!autoRunning}>Stop automation</button>
-          <p className="inline-status">The runner seeks the current video to its final second, then follows a visible Next control. It continues on subsequent pages while running. If a page has no recognizable Next control, it stops. AI quiz answers can be generated and selected in the AI quiz tab; review and submit quiz answers there.</p>
+          <p className="inline-status">The runner seeks each visible lecture video to its final second and waits for the player to finish. On reading pages it scrolls to the bottom and clicks a visible completion control when available. It then follows Next or the next visible lecture/reading link in the course outline, including across page navigation. Expand course-outline sections before starting so their links are visible. Coursera may still require extra interaction on some activities; quizzes are not auto-submitted.</p>
           <button className="secondary-button" onClick={() => void jumpVideoToEnd()} disabled={videoBusy}>Jump current video to final second</button>
         </section>
 
