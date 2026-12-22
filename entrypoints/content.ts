@@ -34,6 +34,29 @@ function findCompletionControl(): HTMLElement | null {
   return findControl(/^(mark as complete|mark complete|complete reading|complete lesson|mark lesson complete|done|finish reading|complete)$/i);
 }
 
+function findNextCourseMaterial(): HTMLElement | null {
+  const snapshot = detectCourseSnapshot(document, window.location.href);
+  const supported = snapshot.activities.filter((activity) => activity.kind === "lecture" || activity.kind === "reading");
+  if (!supported.length) return null;
+  const currentIndex = supported.findIndex((activity) => {
+    try {
+      return new URL(activity.url).pathname === window.location.pathname;
+    } catch {
+      return false;
+    }
+  });
+  const next = supported[currentIndex >= 0 ? currentIndex + 1 : 0];
+  if (!next) return null;
+  return Array.from(document.querySelectorAll<HTMLAnchorElement>("main a[href]"))
+    .find((anchor) => {
+      try {
+        return new URL(anchor.href, window.location.href).href === next.url;
+      } catch {
+        return false;
+      }
+    }) ?? null;
+}
+
 function isReadingActivity(): boolean {
   const path = /\/(?:reading|article)(?:\/|$)/i.test(window.location.pathname);
   const heading = /reading|article/i.test(document.querySelector("main h1, main h2")?.textContent ?? "");
