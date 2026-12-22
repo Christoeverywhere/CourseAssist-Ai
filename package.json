@@ -20,6 +20,7 @@
     "@types/chrome": "^0.1.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "jsdom": "^26.1.0",
     "typescript": "^5.8.0",
     "vitest": "^3.2.0",
     "wxt": "^0.20.0"
