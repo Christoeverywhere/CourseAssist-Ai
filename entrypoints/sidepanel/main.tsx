@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { browser } from "wxt/browser";
 import { AI_PROVIDERS, listProviderModels, suggestQuizAnswer, type AiProvider } from "../../src/ai/providers";
 import type { CourseSnapshot, CourseActivity } from "../../src/course/course-detector";
-import type { VisibleQuiz } from "../../src/quiz/extract-visible-quiz";
+import type { VisibleQuiz, QuizChoiceSelection } from "../../src/quiz/extract-visible-quiz";
 import "./style.css";
 
 type VideoResult = { count: number; rates: number[]; error?: string };
@@ -159,20 +159,30 @@ function App() {
     setStatus("AI provider, model and API key saved in local extension storage.");
   }
 
-  async function markSuggestedAnswers() {
-    if (!answer.trim()) { setStatus("Generate an answer suggestion first."); return; }
-    const answers = answer.split(/\r?\n/)
-      .map((line) => line.replace(/^\s*(?:question\s*)?\d+\s*[:.)-]\s*/i, "").trim())
-      .filter(Boolean);
-    if (!answers.length) { setStatus("No numbered answers were found. Generate the suggestion again."); return; }
+  async function markSuggestedAnswers(answerText: string) {
+    const selections: QuizChoiceSelection[] = answerText.split(/\\r?\\n/)
+      .map((line) => {
+        const match = line.trim().match(/^(?:question\\s*)?(\\d+)\\s*[:.)-]\\s*([A-Z])\\b/i);
+        if (!match) return null;
+        const questionIndex = Number(match[1]) - 1;
+        const optionIndex = match[2].toUpperCase().charCodeAt(0) - 65;
+        return questionIndex >= 0 && optionIndex >= 0 && optionIndex < 26
+          ? { questionIndex, optionIndex }
+          : null;
+      })
+      .filter((item): item is QuizChoiceSelection => item !== null);
+    if (!selections.length) {
+      setStatus("The AI did not return usable option letters. Nothing was selected; try again.");
+      return;
+    }
     try {
       const result = await sendMessage<{ selected: number; unmatched: string[] }>(
         "COURSE_ASSIST_SELECT_QUIZ_ANSWERS",
-        { answers },
+        { selections },
       );
       setStatus(result.selected
-        ? `Selected ${result.selected} matching answer choice(s) on the page. ${result.unmatched.length ? `${result.unmatched.length} could not be matched; check them manually. ` : ""}Nothing was submitted.`
-        : "No answer choices matched the AI suggestions. Check the page and select the answers manually.");
+        ? `Automatically selected ${result.selected} answer choice(s). ${result.unmatched.length ? `${result.unmatched.length} could not be matched; please check those questions. ` : ""}Nothing was submitted.`
+        : "No answer choices could be selected. Check that the same quiz questions are still visible.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Could not mark the suggested answers.");
     }
@@ -191,8 +201,9 @@ function App() {
         model: model.trim(),
         questionText: quizText,
       });
-      setAnswer(result);
-      setStatus("AI suggestion ready. Review it yourself against the course material.");
+      setAnswer("");
+      setStatus("AI answers received. Selecting matching options…");
+      await markSuggestedAnswers(result);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "The AI request failed.");
     } finally {
@@ -255,8 +266,7 @@ function App() {
         <label htmlFor="quiz-text">Question and choices</label>
         <textarea id="quiz-text" rows={9} value={quizText} onChange={(event) => setQuizText(event.target.value)} placeholder="Capture the visible quiz or paste the question and answer choices here." />
         <button className="primary-button" onClick={requestSuggestion} disabled={quizBusy}>{quizBusy ? "Generating suggestion…" : "Ask AI for a suggestion"}</button>
-        {answer && <div className="answer-card"><div className="eyebrow">SUGGESTED ANSWERS</div><pre>{answer}</pre><button className="secondary-button" onClick={markSuggestedAnswers}>Mark matching answers on page</button></div>}
-        <p className="inline-status">Review the selected choices. This only selects visible options; it never submits an assessment.</p>
+        <p className="inline-status">After AI analysis, matching visible choices are selected automatically. Nothing is submitted.</p>
       </section>}
 
       {activeSection === "settings" && <section className="section-card">
