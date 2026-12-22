@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { extractVisibleQuiz } from "./extract-visible-quiz";
+import { extractVisibleQuiz, markVisibleQuizAnswers } from "./extract-visible-quiz";
 
 beforeEach(() => { document.body.innerHTML = ""; });
 
@@ -45,5 +45,28 @@ describe("extractVisibleQuiz", () => {
     expect(result.questions[0].choices).toEqual(["The word ‘apple’", "The word ‘love’"]);
     expect(result.questions[1].prompt).toContain("embedding dimensionality");
     expect(result.questions[1].choices).toEqual(["2", "4"]);
+  });
+
+  it("marks choices by question and option index rather than global label text", () => {
+    document.body.innerHTML = `
+      <main>
+        <fieldset>
+          <legend>Question one?</legend>
+          <label><input type="radio" name="q1"> Wrong option</label>
+          <label><input type="radio" name="q1"> Correct option</label>
+        </fieldset>
+        <fieldset>
+          <legend>Question two?</legend>
+          <label><input type="radio" name="q2"> Correct option</label>
+          <label><input type="radio" name="q2"> Wrong option</label>
+        </fieldset>
+      </main>`;
+    const result = markVisibleQuizAnswers(document, [
+      { questionIndex: 0, optionIndex: 1 },
+      { questionIndex: 1, optionIndex: 0 },
+    ]);
+    expect(result).toEqual({ selected: 2, unmatched: [] });
+    const inputs = Array.from(document.querySelectorAll("input[type='radio']")) as HTMLInputElement[];
+    expect(inputs.map((input) => input.checked)).toEqual([false, true, true, false]);
   });
 });
