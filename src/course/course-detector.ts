@@ -47,13 +47,22 @@ export function detectCourseSnapshot(doc: Document, url: string): CourseSnapshot
   const activitiesByUrl = new Map<string, CourseActivity>();
 
   for (const anchor of Array.from(main.querySelectorAll<HTMLAnchorElement>("a[href]"))) {
-    const href = anchor.href;
-    if (!/^https:\/\/www\.coursera\.org\//i.test(href)) continue;
+    const rawHref = anchor.getAttribute("href");
+    if (!rawHref) continue;
+
+    let resolvedUrl: URL;
+    try {
+      resolvedUrl = new URL(rawHref, url);
+    } catch {
+      continue;
+    }
+    if (resolvedUrl.origin !== "https://www.coursera.org") continue;
+
     const title = visibleText(anchor) || anchor.getAttribute("aria-label")?.trim() || "";
     if (!title) continue;
-    const kind = classifyActivity(href, title);
+    const normalizedUrl = resolvedUrl.href;
+    const kind = classifyActivity(normalizedUrl, title);
     if (kind === "other") continue;
-    const normalizedUrl = new URL(href).href;
     activitiesByUrl.set(normalizedUrl, {
       title: title.slice(0, 180),
       url: normalizedUrl,
