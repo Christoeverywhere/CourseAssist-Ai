@@ -19,6 +19,6 @@ Chrome Manifest V3 extension built with WXT, React and TypeScript for testing Co
 
 ## Known limitations
 
-The runner depends on Coursera exposing a seekable HTML5 video, a recognizable reading page, and visible completion/Next controls. It does not currently discover every activity in a course outline or guarantee completion of every item in a course. If a page does not expose a supported control, the runner pauses rather than claiming the activity was completed. Coursera may also require a learner interaction or additional time before it records progress. Quiz answers are selected by the AI helper but are not submitted automatically. AI answers can be incorrect; review them before submitting.
+The runner depends on Coursera exposing a seekable HTML5 video, a recognizable reading page, and visible completion/Next controls or visible course-outline links. It can follow visible lecture/reading links when a Next control is unavailable, but cannot discover collapsed or unloaded course sections or guarantee completion of every item in a course. If a page does not expose a supported control, the runner pauses rather than claiming the activity was completed. Coursera may also require a learner interaction or additional time before it records progress. Quiz answers are selected by the AI helper but are not submitted automatically. AI answers can be incorrect; review them before submitting.
 
 For local development run `npm install`, then `npm run typecheck`, `npm test` and `npm run build`.
