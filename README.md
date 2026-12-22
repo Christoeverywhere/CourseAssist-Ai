@@ -9,7 +9,7 @@ Chrome Manifest V3 extension built with WXT, React and strict TypeScript. It pro
 - Group detected activities by type and navigate to an activity when the learner chooses **Open**.
 - Apply 1×, 1.5×, 2×, 2.5× or 3× playback speed to HTML5 videos on the current page, including video elements added later by the page.
 - Capture visible quiz question groups and labelled choices, with a text editor for correcting extraction.
-- Request an AI explanation or suggested answer from OpenAI using a locally stored API key.
+- Request an AI explanation or suggested answer using a user-selected AI provider, model ID and locally stored API key.
 - Keep the extension UI in a Chrome side panel.
 
 ## Install the extension
@@ -33,7 +33,7 @@ npm run zip
 
 ## AI setup
 
-Open the side panel's **Settings** tab, enter an OpenAI API key and model (default: `gpt-4o-mini`), and save. AI requests go directly from the extension to OpenAI. Usage is billed to the API account associated with the key. The extension does not send page content until you explicitly request AI assistance.
+Open the side panel's **Settings** tab and choose a provider: OpenAI, Google Gemini, Anthropic Claude, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together AI, Cerebras or Fireworks AI. Enter an API key issued by that provider, then enter a model ID. Use **Load available models** where the provider exposes a models endpoint, or type any model ID supported by your account. The model field is intentionally editable; model availability, naming, access and billing are controlled by each provider. Gemini and Anthropic use their native APIs; the other listed providers use OpenAI-compatible chat-completions endpoints. Requests go directly from the extension to the selected provider. The extension does not send page content until you explicitly request AI assistance. API keys are stored in local extension storage and must never be committed to the repository.
 
 ## Project structure
 

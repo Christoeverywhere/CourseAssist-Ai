@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { browser } from "wxt/browser";
-import { suggestQuizAnswer } from "../../src/ai/openai";
+import { AI_PROVIDERS, listProviderModels, suggestQuizAnswer, type AiProvider } from "../../src/ai/providers";
 import type { CourseSnapshot, CourseActivity } from "../../src/course/course-detector";
 import type { VisibleQuiz } from "../../src/quiz/extract-visible-quiz";
 import "./style.css";
@@ -29,8 +29,12 @@ function App() {
   const [snapshot, setSnapshot] = useState<CourseSnapshot | null>(null);
   const [status, setStatus] = useState("Open a Coursera course or lesson, then scan the page.");
   const [scanning, setScanning] = useState(false);
+  const [provider, setProvider] = useState<AiProvider>("openai");
   const [apiKey, setApiKey] = useState("");
+  const [apiKeys, setApiKeys] = useState<Partial<Record<AiProvider, string>>>({});
   const [model, setModel] = useState("gpt-4o-mini");
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [keySaved, setKeySaved] = useState(false);
   const [quizText, setQuizText] = useState("");
   const [answer, setAnswer] = useState("");
@@ -39,11 +43,21 @@ function App() {
   const [activeSection, setActiveSection] = useState<"course" | "quiz" | "settings">("course");
 
   useEffect(() => {
-    void browser.storage.local.get(["courseAssistApiKey", "courseAssistModel"]).then((saved) => {
-      if (typeof saved.courseAssistApiKey === "string") {
-        setApiKey(saved.courseAssistApiKey);
-        setKeySaved(Boolean(saved.courseAssistApiKey));
+    void browser.storage.local.get(["courseAssistApiKey", "courseAssistApiKeys", "courseAssistModel", "courseAssistProvider"]).then((saved) => {
+      const savedProvider = typeof saved.courseAssistProvider === "string" && AI_PROVIDERS.some((item) => item.id === saved.courseAssistProvider)
+        ? saved.courseAssistProvider as AiProvider
+        : "openai";
+      const storedKeys = saved.courseAssistApiKeys && typeof saved.courseAssistApiKeys === "object"
+        ? saved.courseAssistApiKeys as Partial<Record<AiProvider, string>>
+        : {};
+      // Migrate the previous single-key setting to the currently selected provider.
+      if (!storedKeys[savedProvider] && typeof saved.courseAssistApiKey === "string") {
+        storedKeys[savedProvider] = saved.courseAssistApiKey;
       }
+      setProvider(savedProvider);
+      setApiKeys(storedKeys);
+      setApiKey(storedKeys[savedProvider] ?? "");
+      setKeySaved(Boolean(storedKeys[savedProvider]));
       if (typeof saved.courseAssistModel === "string" && saved.courseAssistModel) setModel(saved.courseAssistModel);
     });
   }, []);
@@ -107,24 +121,55 @@ function App() {
     }
   }
 
+  function changeProvider(nextProvider: AiProvider) {
+    setProvider(nextProvider);
+    setApiKey(apiKeys[nextProvider] ?? "");
+    setKeySaved(Boolean(apiKeys[nextProvider]));
+    setModel(AI_PROVIDERS.find((item) => item.id === nextProvider)?.defaultModel ?? "");
+    setAvailableModels([]);
+    setKeySaved(false);
+  }
+
+  async function loadModels() {
+    setLoadingModels(true);
+    setAvailableModels([]);
+    try {
+      const models = await listProviderModels(provider, apiKey);
+      setAvailableModels(models);
+      setStatus(models.length
+        ? `Loaded ${models.length} model IDs. Choose one or type any model ID supported by this provider.`
+        : "The provider returned no models. You can still enter a model ID manually.");
+    } catch (error) {
+      setStatus(error instanceof Error
+        ? `${error.message} You can still type a model ID manually.`
+        : "Could not load models. Enter a model ID manually.");
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+
   async function saveSettings() {
     await browser.storage.local.set({
+      courseAssistProvider: provider,
+      courseAssistApiKeys: { ...apiKeys, [provider]: apiKey.trim() },
       courseAssistApiKey: apiKey.trim(),
-      courseAssistModel: model.trim() || "gpt-4o-mini",
+      courseAssistModel: model.trim(),
     });
     setKeySaved(Boolean(apiKey.trim()));
-    setStatus("AI settings saved in local extension storage.");
+    setStatus("AI provider, model and API key saved in local extension storage.");
   }
 
   async function requestSuggestion() {
-    if (!apiKey.trim()) { setStatus("Add your OpenAI API key in Settings first."); setActiveSection("settings"); return; }
+    if (!apiKey.trim()) { setStatus(`Add your ${AI_PROVIDERS.find((item) => item.id === provider)?.label ?? "AI provider"} API key in Settings first.`); setActiveSection("settings"); return; }
+    if (!model.trim()) { setStatus("Enter a model ID in Settings first."); setActiveSection("settings"); return; }
     if (!quizText.trim()) { setStatus("Capture a quiz or paste question text first."); return; }
     setQuizBusy(true);
     setAnswer("");
     try {
       const result = await suggestQuizAnswer({
+        provider,
         apiKey: apiKey.trim(),
-        model: model.trim() || "gpt-4o-mini",
+        model: model.trim(),
         questionText: quizText,
       });
       setAnswer(result);
@@ -196,13 +241,22 @@ function App() {
       </section>}
 
       {activeSection === "settings" && <section className="section-card">
-        <div className="section-heading"><div><h3>AI provider</h3><p>Configure your own OpenAI API access</p></div></div>
-        <label htmlFor="model">Model</label>
-        <input id="model" value={model} onChange={(event) => setModel(event.target.value)} />
-        <label htmlFor="api-key">OpenAI API key</label>
-        <input id="api-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setKeySaved(false); }} placeholder="Paste API key" />
+        <div className="section-heading"><div><h3>AI provider</h3><p>Use your own key with models from multiple providers</p></div></div>
+        <label htmlFor="provider">Provider</label>
+        <select id="provider" value={provider} onChange={(event) => changeProvider(event.target.value as AiProvider)}>
+          {AI_PROVIDERS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+        <label htmlFor="api-key">{AI_PROVIDERS.find((item) => item.id === provider)?.label ?? "Provider"} API key</label>
+        <input id="api-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setApiKeys((current) => ({ ...current, [provider]: event.target.value })); setKeySaved(false); }} placeholder="Paste this provider's API key" />
+        <label htmlFor="model">Model ID</label>
+        <input id="model" list="available-models" value={model} onChange={(event) => setModel(event.target.value)} placeholder={AI_PROVIDERS.find((item) => item.id === provider)?.modelHint ?? "Enter provider model ID"} />
+        <datalist id="available-models">
+          {availableModels.map((item) => <option key={item} value={item} />)}
+        </datalist>
+        <button className="secondary-button" onClick={loadModels} disabled={loadingModels || !apiKey.trim()}>{loadingModels ? "Loading models…" : "Load available models"}</button>
+        <p className="inline-status">Model IDs are provider-specific. Load the models your key can access, or type any supported model ID manually. Model availability and billing depend on your provider account.</p>
         <button className="primary-button" onClick={saveSettings}>Save settings</button>
-        <p className="inline-status">{keySaved ? "API key saved locally in this browser profile." : "Your key is stored in local extension storage, not synced."}</p>
+        <p className="inline-status">{keySaved ? "Provider settings and API key saved locally in this browser profile." : "Your API key is stored in local extension storage, not synced. Never share or commit it."}</p>
       </section>}
 
       <div className="status-bar" role="status" aria-live="polite"><span className="status-indicator" />{status}</div>
