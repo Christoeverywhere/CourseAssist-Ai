@@ -27,8 +27,18 @@ export function visibleText(element: Element): string {
 
 export function classifyActivity(url: string, label = ""): ActivityKind {
   for (const rule of ACTIVITY_RULES) {
-    if (rule.pattern.test(url) || rule.pattern.test(label)) return rule.kind;
+    if (rule.pattern.test(url)) return rule.kind;
   }
+
+  // Coursera course-outline links often use opaque slugs, while the visible
+  // row metadata says "Video", "Reading", "Practice Assignment", etc.
+  const normalizedLabel = label.replace(/\s+/g, " ").trim();
+  if (/\bvideo\b/i.test(normalizedLabel)) return "lecture";
+  if (/\breading\b/i.test(normalizedLabel)) return "reading";
+  if (/\b(?:quiz|exam|assessment)\b/i.test(normalizedLabel)) return "quiz";
+  if (/\b(?:assignment|practice assignment)\b/i.test(normalizedLabel)) return "assignment";
+  if (/\b(?:ungraded app item|lab)\b/i.test(normalizedLabel)) return "lab";
+
   return "other";
 }
 
@@ -46,7 +56,7 @@ export function detectCourseSnapshot(doc: Document, url: string): CourseSnapshot
     .slice(0, 80);
   const activitiesByUrl = new Map<string, CourseActivity>();
 
-  for (const anchor of Array.from(main.querySelectorAll<HTMLAnchorElement>("a[href]"))) {
+  for (const anchor of Array.from(doc.querySelectorAll<HTMLAnchorElement>("a[href]"))) {
     const rawHref = anchor.getAttribute("href");
     if (!rawHref) continue;
 
