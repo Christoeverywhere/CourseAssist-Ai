@@ -199,7 +199,6 @@ function App() {
         model: model.trim(),
         questionText: quizText,
       });
-      setAnswer("");
       setStatus("AI answers received. Selecting matching options…");
       await markSuggestedAnswers(result);
     } catch (error) {
