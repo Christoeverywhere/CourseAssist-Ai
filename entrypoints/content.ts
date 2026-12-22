@@ -4,6 +4,12 @@ import { extractVisibleQuiz, markVisibleQuizAnswers, type QuizChoiceSelection } 
 
 const AUTO_RUN_KEY = "courseAssistAutoRun";
 
+type ContentScriptContext = {
+  setInterval: (callback: () => void, delay: number) => unknown;
+  setTimeout: (callback: () => void, delay: number) => unknown;
+  isValid: boolean;
+};
+
 function visibleControls(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>(
     "button, [role='button'], input[type='button'], input[type='submit'], a[href]",
@@ -71,7 +77,7 @@ function nextControlOrOutline(): HTMLElement | null {
 let automationBusy = false;
 let lastHandledUrl = "";
 
-async function automateCurrentActivity(ctx: { addEventListener: (target: EventTarget, type: string, listener: EventListener, options?: AddEventListenerOptions | boolean) => void; isValid: boolean }): Promise<{ success: boolean; message: string }> {
+async function automateCurrentActivity(ctx: ContentScriptContext): Promise<{ success: boolean; message: string }> {
   if (automationBusy) return { success: true, message: "Automation is already processing this activity." };
   automationBusy = true;
   try {
@@ -102,7 +108,7 @@ async function automateCurrentActivity(ctx: { addEventListener: (target: EventTa
       } catch {
         return { success: false, message: "Coursera blocked video playback or seeking. Press Play once, then start automation again." };
       }
-      ctx.addEventListener(video, "ended", () => {
+      video.addEventListener("ended", () => {
         void browser.storage.local.get(AUTO_RUN_KEY).then(async (saved) => {
           if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true) return;
           const next = nextControlOrOutline();
@@ -137,7 +143,7 @@ async function automateCurrentActivity(ctx: { addEventListener: (target: EventTa
   }
 }
 
-function startNavigationWatcher(ctx: { setInterval: (callback: () => void, delay: number) => unknown; setTimeout: (callback: () => void, delay: number) => unknown; isValid: boolean }): void {
+function startNavigationWatcher(ctx: ContentScriptContext): void {
   // WXT clears lifecycle-bound timers when Chrome invalidates/reloads the extension.
   ctx.setInterval(() => {
     void (async () => {
@@ -161,8 +167,8 @@ function startNavigationWatcher(ctx: { setInterval: (callback: () => void, delay
 export default defineContentScript({
   matches: ["https://www.coursera.org/*"],
   runAt: "document_idle",
-  main() {
-    startNavigationWatcher();
+  main(ctx) {
+    startNavigationWatcher(ctx);
     browser.runtime.onMessage.addListener(async (message) => {
       if (message?.type === "COURSE_ASSIST_GET_COURSE_SNAPSHOT" ||
           message?.type === "COURSE_ASSIST_EXTRACT_PAGE") {
