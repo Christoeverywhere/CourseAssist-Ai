@@ -102,12 +102,14 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
       } catch {
         return { success: false, message: "Coursera blocked video playback or seeking. Press Play once, then start automation again." };
       }
-      video.addEventListener("ended", () => {
-        void browser.storage.local.get(AUTO_RUN_KEY).then((saved) => {
-          if (saved[AUTO_RUN_KEY] !== true) return;
+      ctx.addEventListener(video, "ended", () => {
+        void browser.storage.local.get(AUTO_RUN_KEY).then(async (saved) => {
+          if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true) return;
           const next = nextControlOrOutline();
           if (next) next.click();
-          else void browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+          else await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+        }).catch(() => {
+          // Ignore a pending completion callback when the extension is reloaded.
         });
       }, { once: true });
       return { success: true, message: "Media fast-forwarded to its final second. Waiting for its ended event before advancing." };
@@ -135,17 +137,26 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
   }
 }
 
-function startNavigationWatcher(): void {
-  window.setInterval(async () => {
-    const saved = await browser.storage.local.get(AUTO_RUN_KEY);
-    if (saved[AUTO_RUN_KEY] !== true || automationBusy) return;
-    const currentUrl = window.location.href;
-    if (currentUrl === lastHandledUrl) return;
-    lastHandledUrl = currentUrl;
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    if ((await browser.storage.local.get(AUTO_RUN_KEY))[AUTO_RUN_KEY] !== true) return;
-    const result = await automateCurrentActivity();
-    if (!result.success) await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+function startNavigationWatcher(ctx: Parameters<NonNullable<Parameters<typeof defineContentScript>[0]["main"]>>[0]): void {
+  // Bind the timer to WXT's content-script lifecycle. A plain window interval
+  // survives extension reloads and keeps calling an invalidated extension context.
+  ctx.setInterval(() => {
+    void (async () => {
+      try {
+        const saved = await browser.storage.local.get(AUTO_RUN_KEY);
+        if (saved[AUTO_RUN_KEY] !== true || automationBusy) return;
+        const currentUrl = window.location.href;
+        if (currentUrl === lastHandledUrl) return;
+        lastHandledUrl = currentUrl;
+        await new Promise((resolve) => ctx.setTimeout(resolve, 1300));
+        if (!ctx.isValid || (await browser.storage.local.get(AUTO_RUN_KEY))[AUTO_RUN_KEY] !== true) return;
+        const result = await automateCurrentActivity();
+        if (!result.success && ctx.isValid) await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+      } catch {
+        // Extension reload/navigation invalidates this context; the new content
+        // script instance will own the next watcher.
+      }
+    })();
   }, 800);
 }
 
