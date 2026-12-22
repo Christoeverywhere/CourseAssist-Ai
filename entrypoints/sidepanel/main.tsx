@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { browser } from "wxt/browser";
 import "./style.css";
 
 type PageData = {
@@ -37,7 +38,7 @@ function App() {
     setStatus("Inspecting the active tab…");
 
     try {
-      const [tab] = await chrome.tabs.query({
+      const [tab] = await browser.tabs.query({
         active: true,
         lastFocusedWindow: true,
       });
@@ -52,7 +53,7 @@ function App() {
         return;
       }
 
-      const result: unknown = await chrome.tabs.sendMessage(tab.id, {
+      const result: unknown = await browser.tabs.sendMessage(tab.id, {
         type: "COURSE_ASSIST_EXTRACT_PAGE",
       });
 
