@@ -62,7 +62,7 @@ export default defineContentScript({
         const answers = Array.isArray(message.answers)
           ? message.answers.filter((value: unknown): value is string => typeof value === "string").slice(0, 30)
           : [];
-        const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\\s\\p{P}]+/gu, " ").trim();
+        const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\s\p{P}]+/gu, " ").trim();
         let selected = 0;
         const unmatched: string[] = [];
         for (const answer of answers) {
