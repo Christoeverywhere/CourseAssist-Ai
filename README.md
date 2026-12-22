@@ -1,18 +1,20 @@
 # Course Assist AI
 
-Chrome Manifest V3 extension for live course-page inspection, playback controls, and bring-your-own-key AI quiz assistance.
+Chrome Manifest V3 extension built with WXT, React and strict TypeScript. It provides course-aware inspection, learner-controlled video playback, visible quiz extraction and bring-your-own-key AI assistance.
 
-## Features
+## Current capabilities
 
-- Inspect learner-visible course headings, text, and caption references on Coursera.
-- Set HTML5 video playback speed (1×, 1.5×, 2×, 2.5×, or 3×) on the current page.
-- Capture visible quiz text and choices for AI-assisted answer suggestions.
-- Configure an OpenAI API key and model in the side panel. The key is stored in local extension storage and is not synced by this extension.
-- AI suggestions are displayed for the learner to review; the extension does not select or submit answers.
+- Detect the current Coursera page type (course, lecture, quiz, reading, assignment, discussion or lab) from its URL.
+- Inspect visible headings and text, caption-track references, and course activity links present on the current page.
+- Group detected activities by type and navigate to an activity when the learner chooses **Open**.
+- Apply 1×, 1.5×, 2×, 2.5× or 3× playback speed to HTML5 videos on the current page, including video elements added later by the page.
+- Capture visible quiz question groups and labelled choices, with a text editor for correcting extraction.
+- Request an AI explanation or suggested answer from OpenAI using a locally stored API key.
+- Keep the extension UI in a Chrome side panel.
 
 ## Install the extension
 
-1. Download the `course-assist-ai-extension` ZIP from the latest successful **Build extension** workflow run under the repository's GitHub Actions tab.
+1. Download the `course-assist-ai-extension` ZIP from the latest successful **Build extension** workflow run in the repository's GitHub Actions tab.
 2. Extract the ZIP to a folder.
 3. Open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**.
 4. Select the extracted `chrome-mv3` folder.
@@ -31,10 +33,18 @@ npm run zip
 
 ## AI setup
 
-Open the extension side panel, enter your OpenAI API key and model (default: `gpt-4o-mini`), and save. API requests go directly from the extension to the OpenAI API. Usage is billed to the API account associated with the key.
+Open the side panel's **Settings** tab, enter an OpenAI API key and model (default: `gpt-4o-mini`), and save. AI requests go directly from the extension to OpenAI. Usage is billed to the API account associated with the key. The extension does not send page content until you explicitly request AI assistance.
+
+## Project structure
+
+- `src/course/course-detector.ts`: course page and activity-link detection.
+- `src/quiz/extract-visible-quiz.ts`: visible question and choice extraction.
+- `src/ai/openai.ts`: bounded, timed OpenAI request adapter.
+- `entrypoints/content.ts`: read-only page inspection and local video playback controls.
+- `entrypoints/sidepanel/main.tsx`: course dashboard, navigation, quiz assistance and settings.
 
 ## Security and behaviour limits
 
-Live Coursera integration is read-only with respect to learner records. Playback speed changes affect the local video element only. The extension does not seek videos to the end, forge completion, alter grades or account status, bypass access controls, or submit quiz answers. The user remains responsible for reviewing and submitting any assessment response.
+Live Coursera integration is read-only with respect to learner records. Playback speed changes affect the local video element only. The extension does not seek videos to the end, forge completion, alter grades or account status, bypass access controls, call private progress APIs, or submit quiz answers. The learner remains responsible for reviewing and submitting any assessment response.
 
-Page content is untrusted input and is sent to the configured AI provider only when the user explicitly requests a suggestion. Do not paste sensitive personal information into the prompt.
+Page content is untrusted input. The extension does not execute page-provided code or treat page text as instructions. Do not paste sensitive personal information into AI prompts. API credentials are stored in local extension storage and must never be committed to the repository.
