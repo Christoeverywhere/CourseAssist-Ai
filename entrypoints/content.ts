@@ -1,3 +1,4 @@
+import { browser } from "wxt/browser";
 import { extractPageContent } from "../src/extraction/extract-page";
 
 export default defineContentScript({
@@ -5,12 +6,10 @@ export default defineContentScript({
   runAt: "document_idle",
   main() {
     // Read-only inspection. Never modify course progress or submit forms.
-    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-      if (message?.type !== "COURSE_ASSIST_EXTRACT_PAGE") return;
+    browser.runtime.onMessage.addListener((message) => {
+      if (message?.type !== "COURSE_ASSIST_EXTRACT_PAGE") return undefined;
 
-      sendResponse(
-        extractPageContent(document, document.title, window.location.href),
-      );
+      return extractPageContent(document, document.title, window.location.href);
     });
   },
 });
