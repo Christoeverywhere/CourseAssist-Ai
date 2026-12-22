@@ -9,7 +9,7 @@ describe("extractPageContent", () => {
         <h2>What you will learn</h2>
         <p>This lesson introduces the topic.</p>
         <video>
-          <track kind="captions" src="/captions/lesson.vtt" />
+          <track kind="captions" src="https://www.coursera.org/captions/lesson.vtt" />
         </video>
       </main>
     `;
