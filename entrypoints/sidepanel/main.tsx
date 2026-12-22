@@ -6,7 +6,6 @@ import type { CourseSnapshot, CourseActivity } from "../../src/course/course-det
 import type { VisibleQuiz, QuizChoiceSelection } from "../../src/quiz/extract-visible-quiz";
 import "./style.css";
 
-type VideoResult = { count: number; rates: number[]; error?: string };
 type VideoSeekResult = { success: boolean; currentTime?: number; duration?: number; targetTime?: number; error?: string };
 
 function isCourseSnapshot(value: unknown): value is CourseSnapshot {
@@ -39,7 +38,6 @@ function App() {
   const [keySaved, setKeySaved] = useState(false);
   const [quizText, setQuizText] = useState("");
   const [quizBusy, setQuizBusy] = useState(false);
-  const [videoStatus, setVideoStatus] = useState("Choose a speed or jump to the final second of the current video.");
   const [videoBusy, setVideoBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<"course" | "quiz" | "settings">("course");
 
@@ -98,15 +96,6 @@ function App() {
       setStatus(`Opening ${activity.title}…`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Could not open that activity.");
-    }
-  }
-
-  async function setPlaybackRate(rate: number) {
-    try {
-      const result = await sendMessage<VideoResult>("COURSE_ASSIST_SET_VIDEO_RATE", { rate });
-      setVideoStatus(result.error ?? (result.count ? `Applied ${rate}× to ${result.count} video(s). New videos on this page will use the same speed.` : "No video element was found on this page."));
-    } catch (error) {
-      setVideoStatus(error instanceof Error ? error.message : "Could not change playback speed.");
     }
   }
 
@@ -251,10 +240,9 @@ function App() {
         </section>
 
         <section className="section-card">
-          <div className="section-heading"><div><h3>Video playback</h3><p>Playback speed and lecture skipping</p></div><span className="mini-tag">CURRENT VIDEO</span></div>
-          <div className="speed-grid">{[1, 1.5, 2, 2.5, 3].map((rate) => <button key={rate} className="speed-button" onClick={() => void setPlaybackRate(rate)}>{rate}×</button>)}</div>
+          <div className="section-heading"><div><h3>Video Auto-Skip</h3><p>Jump the current lecture to its final second</p></div><span className="mini-tag">CURRENT VIDEO</span></div>
           <button className="primary-button video-skip-button" onClick={() => void jumpVideoToEnd()} disabled={videoBusy}>{videoBusy ? "Seeking…" : "Jump to final second"}</button>
-          <p className="inline-status">{videoStatus}</p>
+          <p className="inline-status">The current video is seeked to one second before its end. Coursera decides whether that satisfies its completion rules.</p>
         </section>
 
         <section className="section-card">
@@ -302,7 +290,7 @@ function App() {
       </section>}
 
       <div className="status-bar" role="status" aria-live="polite"><span className="status-indicator" />{status}</div>
-      <footer>Video seeking and playback controls · AI quiz suggestions · No graded assessments are submitted</footer>
+      <footer>Video Auto-Skip · AI quiz suggestions · No graded assessments are submitted</footer>
     </main>
   );
 }
