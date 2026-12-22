@@ -6,7 +6,6 @@ import type { CourseSnapshot, CourseActivity } from "../../src/course/course-det
 import type { VisibleQuiz, QuizChoiceSelection } from "../../src/quiz/extract-visible-quiz";
 import "./style.css";
 
-type VideoResult = { count: number; rates: number[]; error?: string };
 type VideoSeekResult = { success: boolean; currentTime?: number; duration?: number; targetTime?: number; error?: string };
 
 function isCourseSnapshot(value: unknown): value is CourseSnapshot {
@@ -39,11 +38,12 @@ function App() {
   const [keySaved, setKeySaved] = useState(false);
   const [quizText, setQuizText] = useState("");
   const [quizBusy, setQuizBusy] = useState(false);
-  const [videoStatus, setVideoStatus] = useState("Choose a speed or jump to the final second of the current video.");
   const [videoBusy, setVideoBusy] = useState(false);
+  const [autoRunning, setAutoRunning] = useState(false);
   const [activeSection, setActiveSection] = useState<"course" | "quiz" | "settings">("course");
 
   useEffect(() => {
+    void browser.storage.local.get("courseAssistAutoRun").then((saved) => setAutoRunning(saved.courseAssistAutoRun === true));
     void browser.storage.local.get(["courseAssistApiKey", "courseAssistApiKeys", "courseAssistModel", "courseAssistProvider"]).then((saved) => {
       const savedProvider = typeof saved.courseAssistProvider === "string" && AI_PROVIDERS.some((item) => item.id === saved.courseAssistProvider)
         ? saved.courseAssistProvider as AiProvider
@@ -101,26 +101,40 @@ function App() {
     }
   }
 
-  async function setPlaybackRate(rate: number) {
-    try {
-      const result = await sendMessage<VideoResult>("COURSE_ASSIST_SET_VIDEO_RATE", { rate });
-      setVideoStatus(result.error ?? (result.count ? `Applied ${rate}× to ${result.count} video(s). New videos on this page will use the same speed.` : "No video element was found on this page."));
-    } catch (error) {
-      setVideoStatus(error instanceof Error ? error.message : "Could not change playback speed.");
-    }
-  }
-
   async function jumpVideoToEnd() {
     setVideoBusy(true);
     try {
       const result = await sendMessage<VideoSeekResult>("COURSE_ASSIST_JUMP_VIDEO_TO_END");
-      setVideoStatus(result.success
-        ? `Jumped to the final second (${Math.floor(result.targetTime ?? 0)}s of ${Math.floor(result.duration ?? 0)}s). The player will continue from there if it is playing.`
+      setStatus(result.success
+        ? `Jumped to the final second (${Math.floor(result.targetTime ?? 0)}s of ${Math.floor(result.duration ?? 0)}s).`
         : result.error ?? "Could not seek this video.");
     } catch (error) {
-      setVideoStatus(error instanceof Error ? error.message : "Could not seek this video.");
+      setStatus(error instanceof Error ? error.message : "Could not seek this video.");
     } finally {
       setVideoBusy(false);
+    }
+  }
+
+  async function startAutoRun() {
+    setVideoBusy(true);
+    try {
+      const result = await sendMessage<{ success: boolean; message: string }>("COURSE_ASSIST_START_AUTO_RUN");
+      setAutoRunning(result.success);
+      setStatus(result.message);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not start course automation.");
+    } finally {
+      setVideoBusy(false);
+    }
+  }
+
+  async function stopAutoRun() {
+    try {
+      const result = await sendMessage<{ success: boolean; message: string }>("COURSE_ASSIST_STOP_AUTO_RUN");
+      setAutoRunning(false);
+      setStatus(result.message);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not stop course automation.");
     }
   }
 
@@ -251,10 +265,11 @@ function App() {
         </section>
 
         <section className="section-card">
-          <div className="section-heading"><div><h3>Video playback</h3><p>Playback speed and lecture skipping</p></div><span className="mini-tag">CURRENT VIDEO</span></div>
-          <div className="speed-grid">{[1, 1.5, 2, 2.5, 3].map((rate) => <button key={rate} className="speed-button" onClick={() => void setPlaybackRate(rate)}>{rate}×</button>)}</div>
-          <button className="primary-button video-skip-button" onClick={() => void jumpVideoToEnd()} disabled={videoBusy}>{videoBusy ? "Seeking…" : "Jump to final second"}</button>
-          <p className="inline-status">{videoStatus}</p>
+          <div className="section-heading"><div><h3>Course Auto-Runner</h3><p>Skip videos and advance through visible course activities</p></div><span className="mini-tag">{autoRunning ? "RUNNING" : "READY"}</span></div>
+          <button className="primary-button video-skip-button" onClick={() => void startAutoRun()} disabled={videoBusy || autoRunning}>{videoBusy ? "Starting…" : "Start course automation"}</button>
+          <button className="secondary-button" onClick={() => void stopAutoRun()} disabled={!autoRunning}>Stop automation</button>
+          <p className="inline-status">The runner seeks the current video to its final second, then follows a visible Next control. It continues on subsequent pages while running. If a page has no recognizable Next control, it stops. AI quiz answers can be generated and selected in the AI quiz tab; review and submit quiz answers there.</p>
+          <button className="secondary-button" onClick={() => void jumpVideoToEnd()} disabled={videoBusy}>Jump current video to final second</button>
         </section>
 
         <section className="section-card">
@@ -302,7 +317,7 @@ function App() {
       </section>}
 
       <div className="status-bar" role="status" aria-live="polite"><span className="status-indicator" />{status}</div>
-      <footer>Video seeking and playback controls · AI quiz suggestions · No graded assessments are submitted</footer>
+      <footer>Course Auto-Runner · AI quiz assistance</footer>
     </main>
   );
 }
