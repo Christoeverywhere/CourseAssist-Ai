@@ -24,4 +24,26 @@ describe("extractVisibleQuiz", () => {
     document.body.innerHTML = "<main><h1>Lecture video</h1><p>Welcome to week one.</p></main>";
     expect(extractVisibleQuiz(document)).toEqual({ questions: [], text: "", found: false });
   });
+
+  it("keeps separate fieldsets as separate questions and excludes option text from the prompt", () => {
+    document.body.innerHTML = `
+      <main>
+        <fieldset>
+          <legend>Which token is the focus of the question?</legend>
+          <label><input type="radio" name="q1"> The word ‘apple’</label>
+          <label><input type="radio" name="q1"> The word ‘love’</label>
+        </fieldset>
+        <fieldset>
+          <legend>What is the embedding dimensionality?</legend>
+          <label><input type="radio" name="q2"> 2</label>
+          <label><input type="radio" name="q2"> 4</label>
+        </fieldset>
+      </main>`;
+    const result = extractVisibleQuiz(document);
+    expect(result.questions).toHaveLength(2);
+    expect(result.questions[0].prompt).toContain("Which token");
+    expect(result.questions[0].choices).toEqual(["The word ‘apple’", "The word ‘love’"]);
+    expect(result.questions[1].prompt).toContain("embedding dimensionality");
+    expect(result.questions[1].choices).toEqual(["2", "4"]);
+  });
 });
