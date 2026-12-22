@@ -69,19 +69,24 @@ export default defineContentScript({
           const wanted = normalize(answer);
           if (!wanted) continue;
           const labels = Array.from(document.querySelectorAll("label, [role='radio'], [role='checkbox']"));
-          const match = labels.find((element) => {
-            const actual = normalize((element as HTMLElement).innerText || element.textContent || "");
-            return actual === wanted;
-          });
-          if (!match) {
+          const candidates = labels.map((element) => ({
+            element,
+            text: normalize((element as HTMLElement).innerText || element.textContent || ""),
+          })).filter((item) => item.text.length > 0);
+          // Prefer exact normalized text. Only use containment when it identifies one unique option.
+          const exact = candidates.filter((item) => item.text === wanted);
+          const partial = exact.length === 0
+            ? candidates.filter((item) => item.text.includes(wanted) || wanted.includes(item.text))
+            : [];
+          const matches = exact.length ? exact : partial;
+          if (matches.length !== 1) {
             unmatched.push(answer);
             continue;
           }
-          const input = match.matches("label")
-            ? ((match as HTMLLabelElement).control ?? match.querySelector("input[type='radio'], input[type='checkbox']"))
-            : null;
-          if (input instanceof HTMLInputElement) {
-            if (!input.checked) input.click();
+          const match = matches[0].element;
+          if (match.matches("label")) {
+            // Clicking the label is the most reliable way to activate custom and native radio controls.
+            (match as HTMLLabelElement).click();
           } else if (match.getAttribute("aria-checked") !== "true") {
             (match as HTMLElement).click();
           }
