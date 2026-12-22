@@ -7,6 +7,7 @@ import type { VisibleQuiz, QuizChoiceSelection } from "../../src/quiz/extract-vi
 import "./style.css";
 
 type VideoResult = { count: number; rates: number[]; error?: string };
+type VideoSeekResult = { success: boolean; currentTime?: number; duration?: number; targetTime?: number; error?: string };
 
 function isCourseSnapshot(value: unknown): value is CourseSnapshot {
   if (!value || typeof value !== "object") return false;
@@ -38,7 +39,8 @@ function App() {
   const [keySaved, setKeySaved] = useState(false);
   const [quizText, setQuizText] = useState("");
   const [quizBusy, setQuizBusy] = useState(false);
-  const [videoStatus, setVideoStatus] = useState("Choose a speed to apply it to videos on this page.");
+  const [videoStatus, setVideoStatus] = useState("Choose a speed or jump to the final second of the current video.");
+  const [videoBusy, setVideoBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<"course" | "quiz" | "settings">("course");
 
   useEffect(() => {
@@ -105,6 +107,20 @@ function App() {
       setVideoStatus(result.error ?? (result.count ? `Applied ${rate}× to ${result.count} video(s). New videos on this page will use the same speed.` : "No video element was found on this page."));
     } catch (error) {
       setVideoStatus(error instanceof Error ? error.message : "Could not change playback speed.");
+    }
+  }
+
+  async function jumpVideoToEnd() {
+    setVideoBusy(true);
+    try {
+      const result = await sendMessage<VideoSeekResult>("COURSE_ASSIST_JUMP_VIDEO_TO_END");
+      setVideoStatus(result.success
+        ? `Jumped to the final second (${Math.floor(result.targetTime ?? 0)}s of ${Math.floor(result.duration ?? 0)}s). The player will continue from there if it is playing.`
+        : result.error ?? "Could not seek this video.");
+    } catch (error) {
+      setVideoStatus(error instanceof Error ? error.message : "Could not seek this video.");
+    } finally {
+      setVideoBusy(false);
     }
   }
 
@@ -235,8 +251,9 @@ function App() {
         </section>
 
         <section className="section-card">
-          <div className="section-heading"><div><h3>Video playback</h3><p>Local player controls</p></div><span className="mini-tag">PAGE ONLY</span></div>
+          <div className="section-heading"><div><h3>Video playback</h3><p>Playback speed and lecture skipping</p></div><span className="mini-tag">CURRENT VIDEO</span></div>
           <div className="speed-grid">{[1, 1.5, 2, 2.5, 3].map((rate) => <button key={rate} className="speed-button" onClick={() => void setPlaybackRate(rate)}>{rate}×</button>)}</div>
+          <button className="primary-button video-skip-button" onClick={() => void jumpVideoToEnd()} disabled={videoBusy}>{videoBusy ? "Seeking…" : "Jump to final second"}</button>
           <p className="inline-status">{videoStatus}</p>
         </section>
 
@@ -285,7 +302,7 @@ function App() {
       </section>}
 
       <div className="status-bar" role="status" aria-live="polite"><span className="status-indicator" />{status}</div>
-      <footer>Read-only course integration · No learner records are changed · No graded assessments are submitted</footer>
+      <footer>Video seeking and playback controls · AI quiz suggestions · No graded assessments are submitted</footer>
     </main>
   );
 }

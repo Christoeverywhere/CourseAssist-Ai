@@ -53,6 +53,32 @@ export default defineContentScript({
         return { count: rates.length, rates };
       }
 
+      if (message?.type === "COURSE_ASSIST_JUMP_VIDEO_TO_END") {
+        const videos = Array.from(document.querySelectorAll("video"))
+          .filter((video) => video.isConnected && Number.isFinite(video.duration) && video.duration > 1);
+        if (!videos.length) {
+          return { success: false, error: "No ready video was found. Start loading the lecture video and try again." };
+        }
+
+        // Prefer the largest visible video, which is generally the primary lecture player.
+        const video = videos
+          .map((candidate) => ({ candidate, area: candidate.getBoundingClientRect().width * candidate.getBoundingClientRect().height }))
+          .sort((a, b) => b.area - a.area)[0].candidate;
+        const targetTime = Math.max(0, video.duration - 1);
+
+        try {
+          video.currentTime = targetTime;
+          return {
+            success: true,
+            currentTime: video.currentTime,
+            duration: video.duration,
+            targetTime,
+          };
+        } catch {
+          return { success: false, error: "The video player did not allow seeking. Try again after playback has loaded." };
+        }
+      }
+
       if (message?.type === "COURSE_ASSIST_CAPTURE_QUIZ" ||
           message?.type === "COURSE_ASSIST_EXTRACT_VISIBLE_QUIZ") {
         return extractVisibleQuiz(document);

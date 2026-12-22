@@ -1,51 +1,24 @@
 # Course Assist AI
 
-Chrome Manifest V3 extension built with WXT, React and strict TypeScript. It provides course-aware inspection, learner-controlled video playback, visible quiz extraction and bring-your-own-key AI assistance.
+Chrome Manifest V3 extension built with WXT, React and TypeScript. It provides Coursera course inspection, video controls and AI quiz assistance.
 
-## Current capabilities
+## Features
 
-- Detect the current Coursera page type (course, lecture, quiz, reading, assignment, discussion or lab) from its URL.
-- Inspect visible headings and text, caption-track references, and course activity links present on the current page.
-- Group detected activities by type and navigate to an activity when the learner chooses **Open**.
-- Apply 1×, 1.5×, 2×, 2.5× or 3× playback speed to HTML5 videos on the current page, including video elements added later by the page.
-- Capture visible quiz question groups and labelled choices, with a text editor for correcting extraction.
-- Request concise, answer-only suggestions using a user-selected AI provider, model ID and locally stored API key.
-- Automatically select the AI-chosen visible radio/checkbox option after the learner requests an AI suggestion. Answers are returned as option letters tied to each extracted question, so selection is scoped to that question. The extension never submits an assessment.
-- Keep the extension UI in a Chrome side panel.
+- **Video Auto-Skip:** On the current lecture page, click **Jump to final second** to seek the primary visible HTML5 video to one second before its duration. If it is already playing, playback continues from there. This is a current-video action, not automatic whole-course navigation.
+- **Playback speed:** Apply 1×, 1.5×, 2×, 2.5× or 3× to current and dynamically added videos on the page.
+- **Course Content:** Scan visible course activity links, group them by type and open an activity with one click.
+- **AI Quiz Helper:** Capture visible questions, request answer suggestions from a provider using your own API key, and select the matching visible options. The extension does not submit assessments.
 
-## Install the extension
+## Load in Chrome
 
-1. Download the `course-assist-ai-extension` ZIP from the latest successful **Build extension** workflow run in the repository's GitHub Actions tab.
-2. Extract the ZIP to a folder.
-3. Open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**.
-4. Select the extracted `chrome-mv3` folder.
-5. Open a Coursera course page and click the Course Assist AI toolbar icon.
+1. Download and extract the extension ZIP from the latest successful GitHub Actions build.
+2. Open `chrome://extensions` and enable **Developer mode**.
+3. Click **Load unpacked** and select the extracted `chrome-mv3` folder.
+4. Open a Coursera lecture and click the CourseAssist AI toolbar icon to open the side panel.
+5. In **Video playback**, click **Jump to final second** to seek the current video. Use the speed buttons to change playback speed.
 
-For local development:
+For local development run `npm install`, then `npm run dev`. Validate with `npm run typecheck`, `npm test`, and `npm run build`.
 
-```bash
-npm install
-npm run dev
-npm run typecheck
-npm test
-npm run build
-npm run zip
-```
+## Limitations
 
-## AI setup
-
-Open the side panel's **Settings** tab and choose a provider: OpenAI, Google Gemini, Anthropic Claude, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together AI, Cerebras or Fireworks AI. Enter an API key issued by that provider, then enter a model ID. Use **Load available models** where the provider exposes a models endpoint, or type any model ID supported by your account. The model field is intentionally editable; model availability, naming, access and billing are controlled by each provider. Gemini and Anthropic use their native APIs; the other listed providers use OpenAI-compatible chat-completions endpoints. Requests go directly from the extension to the selected provider. The extension does not send page content until you explicitly request AI assistance. API keys are stored in local extension storage and must never be committed to the repository.
-
-## Project structure
-
-- `src/course/course-detector.ts`: course page and activity-link detection.
-- `src/quiz/extract-visible-quiz.ts`: visible question and choice extraction.
-- `src/ai/openai.ts`: bounded, timed OpenAI request adapter.
-- `entrypoints/content.ts`: read-only page inspection and local video playback controls.
-- `entrypoints/sidepanel/main.tsx`: course dashboard, navigation, quiz assistance and settings.
-
-## Security and behaviour limits
-
-Live Coursera integration is read-only with respect to learner records. Playback speed changes affect the local video element only. The extension does not seek videos to the end, forge completion, alter grades or account status, bypass access controls, call private progress APIs, or submit quiz answers. After the learner requests AI assistance, the extension selects the matching visible choices automatically. It does not submit the assessment. The learner remains responsible for reviewing and submitting any assessment response.
-
-Page content is untrusted input. The extension does not execute page-provided code or treat page text as instructions. Do not paste sensitive personal information into AI prompts. API credentials are stored in local extension storage and must never be committed to the repository.
+Video seeking depends on the player exposing a seekable HTML5 video element and a finite duration. Coursera may apply its own completion rules; seeking is not a guarantee that a lecture will be recorded as complete. The feature only targets the current page's primary visible video and does not automate an entire course. Quiz suggestions can be wrong; review them before submitting anything. AI provider access and billing depend on your provider account.
