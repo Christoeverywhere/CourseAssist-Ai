@@ -3,7 +3,7 @@ export type VisibleQuiz = { questions: QuizQuestion[]; text: string; found: bool
 
 function textOf(element: Element): string {
   const node = element as HTMLElement;
-  return (node.innerText || node.textContent || "").replace(/\\s+/g, " ").trim();
+  return (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
 }
 
 function unique(values: string[]): string[] {
@@ -13,10 +13,10 @@ function unique(values: string[]): string[] {
 function choiceText(choice: Element): string {
   if (choice instanceof HTMLInputElement) {
     const label = choice.labels?.[0];
-    return label ? textOf(label).replace(/^\\s*[○◯◉●]\\s*/, "") : choice.getAttribute("value") ?? "";
+    return label ? textOf(label).replace(/^\s*[○◯◉●]\s*/, "") : choice.getAttribute("value") ?? "";
   }
   const label = choice.closest("label");
-  return textOf(label ?? choice).replace(/^\\s*[○◯◉●]\\s*/, "");
+  return textOf(label ?? choice).replace(/^\s*[○◯◉●]\s*/, "");
 }
 
 function extractChoices(block: Element): string[] {
@@ -30,7 +30,7 @@ function extractPrompt(block: Element, choices: string[]): string {
   if (promptNode) return textOf(promptNode).slice(0, 3000);
   let prompt = textOf(block);
   for (const choice of choices) prompt = prompt.replace(choice, " ");
-  return prompt.replace(/\\s+/g, " ").trim().slice(0, 3000);
+  return prompt.replace(/\s+/g, " ").trim().slice(0, 3000);
 }
 
 export function extractVisibleQuiz(doc: Document): VisibleQuiz {
@@ -65,7 +65,7 @@ export function extractVisibleQuiz(doc: Document): VisibleQuiz {
   const text = questions.map((question, index) => [
     `Question ${index + 1}: ${question.prompt}`,
     `Choices: ${question.choices.join(" | ")}`,
-  ].join("\\n")).join("\\n\\n").slice(0, 12_000);
+  ].join("\n")).join("\n\n").slice(0, 12_000);
 
   return { questions, text, found: questions.length > 0 && text.length > 0 };
 }
