@@ -85,7 +85,7 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
       return { success: true, message: "Clicked Coursera's visible reading completion control." };
     }
 
-    const videos = Array.from(document.querySelectorAll("video, audio"))
+    const videos = Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"))
       .filter((video) => video.isConnected && Number.isFinite(video.duration) && video.duration > 1);
     const video = videos
       .map((candidate) => ({ candidate, area: candidate.getBoundingClientRect().width * candidate.getBoundingClientRect().height }))
