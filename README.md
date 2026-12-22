@@ -9,7 +9,8 @@ Chrome Manifest V3 extension built with WXT, React and strict TypeScript. It pro
 - Group detected activities by type and navigate to an activity when the learner chooses **Open**.
 - Apply 1×, 1.5×, 2×, 2.5× or 3× playback speed to HTML5 videos on the current page, including video elements added later by the page.
 - Capture visible quiz question groups and labelled choices, with a text editor for correcting extraction.
-- Request an AI explanation or suggested answer using a user-selected AI provider, model ID and locally stored API key.
+- Request concise, answer-only suggestions using a user-selected AI provider, model ID and locally stored API key.
+- Optionally mark exact matching radio/checkbox choices on the visible page after reviewing the AI suggestions; the extension never submits an assessment.
 - Keep the extension UI in a Chrome side panel.
 
 ## Install the extension
@@ -45,6 +46,6 @@ Open the side panel's **Settings** tab and choose a provider: OpenAI, Google Gem
 
 ## Security and behaviour limits
 
-Live Coursera integration is read-only with respect to learner records. Playback speed changes affect the local video element only. The extension does not seek videos to the end, forge completion, alter grades or account status, bypass access controls, call private progress APIs, or submit quiz answers. The learner remains responsible for reviewing and submitting any assessment response.
+Live Coursera integration is read-only with respect to learner records. Playback speed changes affect the local video element only. The extension does not seek videos to the end, forge completion, alter grades or account status, bypass access controls, call private progress APIs, or submit quiz answers. Selecting a suggested visible choice happens only after the learner presses **Mark matching answers on page**; it does not submit the assessment. The learner remains responsible for reviewing and submitting any assessment response.
 
 Page content is untrusted input. The extension does not execute page-provided code or treat page text as instructions. Do not paste sensitive personal information into AI prompts. API credentials are stored in local extension storage and must never be committed to the repository.
