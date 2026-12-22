@@ -4,6 +4,12 @@ import { extractVisibleQuiz, markVisibleQuizAnswers, type QuizChoiceSelection } 
 
 const AUTO_RUN_KEY = "courseAssistAutoRun";
 
+type ContentScriptContext = {
+  setInterval: (callback: () => void, delay: number) => unknown;
+  setTimeout: (callback: () => void, delay: number) => unknown;
+  isValid: boolean;
+};
+
 function visibleControls(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>(
     "button, [role='button'], input[type='button'], input[type='submit'], a[href]",
@@ -71,7 +77,7 @@ function nextControlOrOutline(): HTMLElement | null {
 let automationBusy = false;
 let lastHandledUrl = "";
 
-async function automateCurrentActivity(): Promise<{ success: boolean; message: string }> {
+async function automateCurrentActivity(ctx: ContentScriptContext): Promise<{ success: boolean; message: string }> {
   if (automationBusy) return { success: true, message: "Automation is already processing this activity." };
   automationBusy = true;
   try {
@@ -103,11 +109,13 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
         return { success: false, message: "Coursera blocked video playback or seeking. Press Play once, then start automation again." };
       }
       video.addEventListener("ended", () => {
-        void browser.storage.local.get(AUTO_RUN_KEY).then((saved) => {
-          if (saved[AUTO_RUN_KEY] !== true) return;
+        void browser.storage.local.get(AUTO_RUN_KEY).then(async (saved) => {
+          if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true) return;
           const next = nextControlOrOutline();
           if (next) next.click();
-          else void browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+          else await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+        }).catch(() => {
+          // Ignore callbacks left pending during extension reload.
         });
       }, { once: true });
       return { success: true, message: "Media fast-forwarded to its final second. Waiting for its ended event before advancing." };
@@ -135,25 +143,32 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
   }
 }
 
-function startNavigationWatcher(): void {
-  window.setInterval(async () => {
-    const saved = await browser.storage.local.get(AUTO_RUN_KEY);
-    if (saved[AUTO_RUN_KEY] !== true || automationBusy) return;
-    const currentUrl = window.location.href;
-    if (currentUrl === lastHandledUrl) return;
-    lastHandledUrl = currentUrl;
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    if ((await browser.storage.local.get(AUTO_RUN_KEY))[AUTO_RUN_KEY] !== true) return;
-    const result = await automateCurrentActivity();
-    if (!result.success) await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+function startNavigationWatcher(ctx: ContentScriptContext): void {
+  // WXT clears lifecycle-bound timers when Chrome invalidates/reloads the extension.
+  ctx.setInterval(() => {
+    void (async () => {
+      try {
+        const saved = await browser.storage.local.get(AUTO_RUN_KEY);
+        if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true || automationBusy) return;
+        const currentUrl = window.location.href;
+        if (currentUrl === lastHandledUrl) return;
+        lastHandledUrl = currentUrl;
+        await new Promise<void>((resolve) => ctx.setTimeout(resolve, 1300));
+        if (!ctx.isValid || (await browser.storage.local.get(AUTO_RUN_KEY))[AUTO_RUN_KEY] !== true) return;
+        const result = await automateCurrentActivity(ctx);
+        if (!result.success && ctx.isValid) await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+      } catch {
+        // A pending callback can race with an extension reload. The new script owns future work.
+      }
+    })();
   }, 800);
 }
 
 export default defineContentScript({
   matches: ["https://www.coursera.org/*"],
   runAt: "document_idle",
-  main() {
-    startNavigationWatcher();
+  main(ctx) {
+    startNavigationWatcher(ctx);
     browser.runtime.onMessage.addListener(async (message) => {
       if (message?.type === "COURSE_ASSIST_GET_COURSE_SNAPSHOT" ||
           message?.type === "COURSE_ASSIST_EXTRACT_PAGE") {
@@ -179,7 +194,7 @@ export default defineContentScript({
       if (message?.type === "COURSE_ASSIST_START_AUTO_RUN") {
         await browser.storage.local.set({ [AUTO_RUN_KEY]: true });
         lastHandledUrl = window.location.href;
-        return automateCurrentActivity();
+        return automateCurrentActivity(ctx);
       }
 
       if (message?.type === "COURSE_ASSIST_STOP_AUTO_RUN") {
@@ -213,7 +228,7 @@ export default defineContentScript({
       // Let the current Coursera activity finish rendering before locating its controls.
       await new Promise((resolve) => setTimeout(resolve, 1200));
       lastHandledUrl = window.location.href;
-      const result = await automateCurrentActivity();
+      const result = await automateCurrentActivity(ctx);
       if (!result.success) {
         await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
       }
