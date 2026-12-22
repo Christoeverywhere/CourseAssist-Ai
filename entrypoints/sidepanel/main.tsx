@@ -2,38 +2,41 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { browser } from "wxt/browser";
 import { suggestQuizAnswer } from "../../src/ai/openai";
+import type { CourseSnapshot, CourseActivity } from "../../src/course/course-detector";
+import type { VisibleQuiz } from "../../src/quiz/extract-visible-quiz";
 import "./style.css";
 
-type PageData = {
-  title: string;
-  url: string;
-  headings: string[];
-  text: string;
-  captionTrackUrls: string[];
-  extractedAt: string;
-};
-type QuizData = { text: string; found: boolean };
-type VideoResult = { count: number; rates: number[] };
+type VideoResult = { count: number; rates: number[]; error?: string };
 
-function isPageData(value: unknown): value is PageData {
+function isCourseSnapshot(value: unknown): value is CourseSnapshot {
   if (!value || typeof value !== "object") return false;
-  const page = value as Record<string, unknown>;
-  return typeof page.title === "string" && typeof page.url === "string" &&
-    Array.isArray(page.headings) && typeof page.text === "string" &&
-    Array.isArray(page.captionTrackUrls) && typeof page.extractedAt === "string";
+  const snapshot = value as Record<string, unknown>;
+  return typeof snapshot.title === "string" &&
+    typeof snapshot.url === "string" &&
+    typeof snapshot.pageKind === "string" &&
+    Array.isArray(snapshot.activities) &&
+    Array.isArray(snapshot.headings) &&
+    typeof snapshot.text === "string" &&
+    Array.isArray(snapshot.captionTrackUrls) &&
+    typeof snapshot.extractedAt === "string";
+}
+
+function kindLabel(kind: CourseActivity["kind"]): string {
+  return ({ lecture: "Lecture", quiz: "Quiz", assignment: "Assignment", reading: "Reading", discussion: "Discussion", lab: "Lab", other: "Activity" })[kind];
 }
 
 function App() {
-  const [page, setPage] = useState<PageData | null>(null);
-  const [status, setStatus] = useState("Open a Coursera lesson to get started.");
-  const [isLoading, setIsLoading] = useState(false);
+  const [snapshot, setSnapshot] = useState<CourseSnapshot | null>(null);
+  const [status, setStatus] = useState("Open a Coursera course or lesson, then scan the page.");
+  const [scanning, setScanning] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("gpt-4o-mini");
   const [keySaved, setKeySaved] = useState(false);
-  const [quiz, setQuiz] = useState("");
+  const [quizText, setQuizText] = useState("");
   const [answer, setAnswer] = useState("");
-  const [aiBusy, setAiBusy] = useState(false);
-  const [videoStatus, setVideoStatus] = useState("Video controls not checked yet.");
+  const [quizBusy, setQuizBusy] = useState(false);
+  const [videoStatus, setVideoStatus] = useState("Choose a speed to apply it to videos on this page.");
+  const [activeSection, setActiveSection] = useState<"course" | "quiz" | "settings">("course");
 
   useEffect(() => {
     void browser.storage.local.get(["courseAssistApiKey", "courseAssistModel"]).then((saved) => {
@@ -41,13 +44,11 @@ function App() {
         setApiKey(saved.courseAssistApiKey);
         setKeySaved(Boolean(saved.courseAssistApiKey));
       }
-      if (typeof saved.courseAssistModel === "string" && saved.courseAssistModel) {
-        setModel(saved.courseAssistModel);
-      }
+      if (typeof saved.courseAssistModel === "string" && saved.courseAssistModel) setModel(saved.courseAssistModel);
     });
   }, []);
 
-  async function activeCourseraTab() {
+  async function getActiveTab() {
     const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab?.id || !tab.url?.startsWith("https://www.coursera.org/")) {
       throw new Error("Open a page on www.coursera.org first.");
@@ -55,114 +56,157 @@ function App() {
     return tab;
   }
 
-  async function sendPageMessage<T>(type: string, extra: Record<string, unknown> = {}): Promise<T> {
-    const tab = await activeCourseraTab();
+  async function sendMessage<T>(type: string, extra: Record<string, unknown> = {}): Promise<T> {
+    const tab = await getActiveTab();
     return await browser.tabs.sendMessage(tab.id!, { type, ...extra }) as T;
   }
 
-  async function inspectPage() {
-    setIsLoading(true);
-    setPage(null);
-    setStatus("Inspecting the active Coursera tab…");
+  async function scanCourse() {
+    setScanning(true);
+    setStatus("Scanning the current Coursera page…");
     try {
-      const result: unknown = await sendPageMessage("COURSE_ASSIST_EXTRACT_PAGE");
-      if (!isPageData(result)) throw new Error("Unexpected page response. Reload the Coursera tab.");
-      setPage(result);
-      setStatus("Course page inspected.");
+      const result: unknown = await sendMessage("COURSE_ASSIST_GET_COURSE_SNAPSHOT");
+      if (!isCourseSnapshot(result)) throw new Error("The page returned an unexpected response. Reload Coursera and try again.");
+      setSnapshot(result);
+      setStatus(`Detected ${result.activities.length} course activities on this page.`);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not inspect this page. Reload and retry.");
+      setStatus(error instanceof Error ? error.message : "Could not scan this page.");
     } finally {
-      setIsLoading(false);
+      setScanning(false);
+    }
+  }
+
+  async function openActivity(activity: CourseActivity) {
+    try {
+      const tab = await getActiveTab();
+      await browser.tabs.update(tab.id!, { url: activity.url });
+      setStatus(`Opening ${activity.title}…`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not open that activity.");
     }
   }
 
   async function setPlaybackRate(rate: number) {
     try {
-      const result = await sendPageMessage<VideoResult>("COURSE_ASSIST_SET_VIDEO_RATE", { rate });
-      setVideoStatus(result.count ? `Set ${result.count} video(s) to ${rate}×.` : "No HTML5 video found on this page.");
+      const result = await sendMessage<VideoResult>("COURSE_ASSIST_SET_VIDEO_RATE", { rate });
+      setVideoStatus(result.error ?? (result.count ? `Applied ${rate}× to ${result.count} video(s). New videos on this page will use the same speed.` : "No video element was found on this page."));
     } catch (error) {
       setVideoStatus(error instanceof Error ? error.message : "Could not change playback speed.");
     }
   }
 
-  async function readQuiz() {
+  async function captureQuiz() {
     setAnswer("");
     try {
-      const result = await sendPageMessage<QuizData>("COURSE_ASSIST_EXTRACT_VISIBLE_QUIZ");
-      setQuiz(result.text);
-      setStatus(result.found ? "Visible quiz text captured. Review it before requesting a suggestion." : "No quiz text was detected.");
+      const result = await sendMessage<VisibleQuiz>("COURSE_ASSIST_CAPTURE_QUIZ");
+      setQuizText(result.text);
+      setStatus(result.found ? `Captured ${result.questions.length} visible question group(s). Review the extraction before asking AI.` : "No quiz question groups were detected. You can paste the visible question text below.");
+      setActiveSection("quiz");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not read visible quiz text.");
+      setStatus(error instanceof Error ? error.message : "Could not capture visible quiz content.");
     }
   }
 
   async function saveSettings() {
-    await browser.storage.local.set({ courseAssistApiKey: apiKey.trim(), courseAssistModel: model.trim() || "gpt-4o-mini" });
+    await browser.storage.local.set({
+      courseAssistApiKey: apiKey.trim(),
+      courseAssistModel: model.trim() || "gpt-4o-mini",
+    });
     setKeySaved(Boolean(apiKey.trim()));
-    setStatus("AI settings saved locally in this browser profile.");
+    setStatus("AI settings saved in local extension storage.");
   }
 
-  async function getSuggestion() {
-    if (!apiKey.trim()) {
-      setStatus("Add your API key and save settings first.");
-      return;
-    }
-    if (!quiz.trim()) {
-      setStatus("Capture visible quiz text first.");
-      return;
-    }
-    setAiBusy(true);
+  async function requestSuggestion() {
+    if (!apiKey.trim()) { setStatus("Add your OpenAI API key in Settings first."); setActiveSection("settings"); return; }
+    if (!quizText.trim()) { setStatus("Capture a quiz or paste question text first."); return; }
+    setQuizBusy(true);
     setAnswer("");
     try {
-      const result = await suggestQuizAnswer({ apiKey: apiKey.trim(), model: model.trim() || "gpt-4o-mini", questionText: quiz });
+      const result = await suggestQuizAnswer({
+        apiKey: apiKey.trim(),
+        model: model.trim() || "gpt-4o-mini",
+        questionText: quizText,
+      });
       setAnswer(result);
-      setStatus("AI suggestion generated. Check it against your course materials.");
+      setStatus("AI suggestion ready. Review it yourself against the course material.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "AI request failed.");
+      setStatus(error instanceof Error ? error.message : "The AI request failed.");
     } finally {
-      setAiBusy(false);
+      setQuizBusy(false);
     }
   }
 
+  const activities = snapshot?.activities ?? [];
+  const grouped = (["lecture", "reading", "quiz", "assignment", "discussion", "lab", "other"] as const)
+    .map((kind) => ({ kind, items: activities.filter((item) => item.kind === kind) }))
+    .filter((group) => group.items.length > 0);
+
   return (
-    <main>
-      <header>
-        <div className="mark" aria-hidden="true">CA</div>
-        <div><h1>Course Assist AI</h1><p>Live course controls and AI quiz assistance</p></div>
+    <main className="app-shell">
+      <header className="app-header">
+        <div className="brand-mark">CA</div>
+        <div className="brand-copy"><h1>CourseAssist <span>AI</span></h1><p>Course-aware learning companion</p></div>
+        <div className="live-dot" title="Extension ready" />
       </header>
 
-      <section className="panel">
-        <h2>Course page</h2>
-        <button type="button" onClick={inspectPage} disabled={isLoading}>{isLoading ? "Inspecting…" : "Inspect current course page"}</button>
-        {page && <p className="muted">{page.title} · {page.headings.length} headings · {page.captionTrackUrls.length} caption tracks</p>}
-      </section>
+      <nav className="tabs" aria-label="Extension sections">
+        <button className={activeSection === "course" ? "tab active" : "tab"} onClick={() => setActiveSection("course")}>Course</button>
+        <button className={activeSection === "quiz" ? "tab active" : "tab"} onClick={() => setActiveSection("quiz")}>AI quiz</button>
+        <button className={activeSection === "settings" ? "tab active" : "tab"} onClick={() => setActiveSection("settings")}>Settings</button>
+      </nav>
 
-      <section className="panel">
-        <h2>Video playback</h2>
-        <p className="muted">Change playback speed for videos on the current page. This does not mark lessons complete.</p>
-        <div className="rates">
-          {[1, 1.5, 2, 2.5, 3].map((rate) => <button className="secondary" type="button" key={rate} onClick={() => void setPlaybackRate(rate)}>{rate}×</button>)}
-        </div>
-        <p className="muted" role="status">{videoStatus}</p>
-      </section>
+      {activeSection === "course" && <>
+        <section className="hero-card">
+          <div className="eyebrow">CURRENT PAGE</div>
+          <h2>{snapshot?.title ?? "Your course workspace"}</h2>
+          <p>{snapshot ? `${kindLabel(snapshot.pageKind === "course" || snapshot.pageKind === "unknown" ? "other" : snapshot.pageKind)} page · ${activities.length} detected activities` : "Scan a Coursera page to map its visible learning activities."}</p>
+          <button className="primary-button" onClick={scanCourse} disabled={scanning}>{scanning ? "Scanning page…" : "Scan current course"}</button>
+        </section>
 
-      <section className="panel">
-        <h2>AI quiz assistance</h2>
-        <p className="muted">Capture the question and choices currently visible on the page, then ask your configured AI provider for a suggested answer. You review and submit any response yourself.</p>
-        <button type="button" onClick={readQuiz}>Capture visible quiz</button>
-        <textarea aria-label="Visible quiz text" value={quiz} onChange={(event) => setQuiz(event.target.value)} placeholder="Captured quiz text appears here. You can edit it." rows={7} />
+        <section className="section-card">
+          <div className="section-heading"><div><h3>Video playback</h3><p>Local player controls</p></div><span className="mini-tag">PAGE ONLY</span></div>
+          <div className="speed-grid">{[1, 1.5, 2, 2.5, 3].map((rate) => <button key={rate} className="speed-button" onClick={() => void setPlaybackRate(rate)}>{rate}×</button>)}</div>
+          <p className="inline-status">{videoStatus}</p>
+        </section>
+
+        <section className="section-card">
+          <div className="section-heading"><div><h3>Course activities</h3><p>Detected from visible links on this page</p></div><span className="count-pill">{activities.length}</span></div>
+          {!snapshot && <div className="empty-state">Scan the current page to see detected lectures, readings, quizzes and other activities.</div>}
+          {snapshot && activities.length === 0 && <div className="empty-state">No activity links were detected here. Open the course outline or module page and scan again.</div>}
+          {grouped.map((group) => <div className="activity-group" key={group.kind}>
+            <div className="group-title">{kindLabel(group.kind)} <span>{group.items.length}</span></div>
+            {group.items.map((activity) => <div className="activity-row" key={activity.url}>
+              <div className="activity-icon">{group.kind === "lecture" ? "▶" : group.kind === "quiz" ? "?" : group.kind === "reading" ? "▤" : "◈"}</div>
+              <div className="activity-copy"><strong>{activity.title}</strong><small>{activity.current ? "Current page" : kindLabel(activity.kind)}</small></div>
+              <button className="open-button" onClick={() => void openActivity(activity)} disabled={activity.current}>Open</button>
+            </div>)}
+          </div>)}
+          {snapshot && <p className="inline-status">Scanned {new Date(snapshot.extractedAt).toLocaleTimeString()} · Captions: {snapshot.captionTrackUrls.length}</p>}
+        </section>
+      </>}
+
+      {activeSection === "quiz" && <section className="section-card">
+        <div className="section-heading"><div><h3>AI quiz assistance</h3><p>Extract visible questions and request an explanation</p></div></div>
+        <button className="primary-button" onClick={captureQuiz}>Capture visible quiz</button>
+        <label htmlFor="quiz-text">Question and choices</label>
+        <textarea id="quiz-text" rows={9} value={quizText} onChange={(event) => setQuizText(event.target.value)} placeholder="Capture the visible quiz or paste the question and answer choices here." />
+        <button className="primary-button" onClick={requestSuggestion} disabled={quizBusy}>{quizBusy ? "Generating suggestion…" : "Ask AI for a suggestion"}</button>
+        {answer && <div className="answer-card"><div className="eyebrow">AI SUGGESTION</div><pre>{answer}</pre></div>}
+        <p className="inline-status">AI suggestions are advisory. Review answers and complete assessments yourself.</p>
+      </section>}
+
+      {activeSection === "settings" && <section className="section-card">
+        <div className="section-heading"><div><h3>AI provider</h3><p>Configure your own OpenAI API access</p></div></div>
         <label htmlFor="model">Model</label>
         <input id="model" value={model} onChange={(event) => setModel(event.target.value)} />
         <label htmlFor="api-key">OpenAI API key</label>
-        <input id="api-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setKeySaved(false); }} placeholder="sk-…" />
-        <button className="secondary" type="button" onClick={saveSettings}>Save AI settings locally</button>
-        <p className="muted">{keySaved ? "API key saved in local extension storage." : "API key is not saved yet."}</p>
-        <button type="button" onClick={getSuggestion} disabled={aiBusy}>{aiBusy ? "Asking AI…" : "Generate answer suggestion"}</button>
-        {answer && <><h3>AI suggestion</h3><pre>{answer}</pre></>}
-      </section>
+        <input id="api-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setKeySaved(false); }} placeholder="Paste API key" />
+        <button className="primary-button" onClick={saveSettings}>Save settings</button>
+        <p className="inline-status">{keySaved ? "API key saved locally in this browser profile." : "Your key is stored in local extension storage, not synced."}</p>
+      </section>}
 
-      <p className="status" role="status" aria-live="polite">{status}</p>
-      <footer>Read-only Coursera integration. No completion records are forged and no quiz answers are submitted automatically. API keys stay in local extension storage.</footer>
+      <div className="status-bar" role="status" aria-live="polite"><span className="status-indicator" />{status}</div>
+      <footer>Read-only course integration · No learner records are changed · No graded assessments are submitted</footer>
     </main>
   );
 }
