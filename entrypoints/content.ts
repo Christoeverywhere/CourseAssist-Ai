@@ -4,7 +4,7 @@ import { extractVisibleQuiz, markVisibleQuizAnswers, type QuizChoiceSelection } 
 
 const AUTO_RUN_KEY = "courseAssistAutoRun";
 
-function findNextControl(): HTMLElement | null {
+function visibleControls(): HTMLElement[] {
   const candidates = Array.from(document.querySelectorAll<HTMLElement>(
     "a[href], button, [role='button']",
   )).filter((element) => {
@@ -49,10 +49,21 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
     return { success: true, message: "Skipped to the final second. The next activity will open when the video ends." };
   }
 
+  if (isReadingActivity()) {
+    await prepareReadingActivity();
+    const complete = findReadingCompletionControl();
+    if (complete) {
+      complete.click();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
   const next = findNextControl();
   if (next) {
     next.click();
-    return { success: true, message: "Advanced using the visible Next control." };
+    return { success: true, message: isReadingActivity()
+      ? "Reading page scrolled to the end and its visible completion/Next control was activated."
+      : "Advanced using the visible Next control." };
   }
 
   return { success: false, message: "No video or visible Next control was detected. Automation is paused on this activity." };
