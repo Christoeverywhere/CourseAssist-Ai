@@ -191,7 +191,6 @@ function App() {
     if (!model.trim()) { setStatus("Enter a model ID in Settings first."); setActiveSection("settings"); return; }
     if (!quizText.trim()) { setStatus("Capture a quiz or paste question text first."); return; }
     setQuizBusy(true);
-    setAnswer("");
     try {
       const result = await suggestQuizAnswer({
         provider,
