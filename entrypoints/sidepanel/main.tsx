@@ -161,8 +161,8 @@ function App() {
 
   async function markSuggestedAnswers() {
     if (!answer.trim()) { setStatus("Generate an answer suggestion first."); return; }
-    const answers = answer.split(/\\r?\\n/)
-      .map((line) => line.replace(/^\\s*(?:question\\s*)?\\d+\\s*[:.)-]\\s*/i, "").trim())
+    const answers = answer.split(/\r?\n/)
+      .map((line) => line.replace(/^\s*(?:question\s*)?\d+\s*[:.)-]\s*/i, "").trim())
       .filter(Boolean);
     if (!answers.length) { setStatus("No numbered answers were found. Generate the suggestion again."); return; }
     try {
