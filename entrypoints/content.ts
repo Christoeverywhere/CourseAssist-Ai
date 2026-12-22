@@ -58,6 +58,38 @@ export default defineContentScript({
         return extractVisibleQuiz(document);
       }
 
+      if (message?.type === "COURSE_ASSIST_SELECT_QUIZ_ANSWERS") {
+        const answers = Array.isArray(message.answers)
+          ? message.answers.filter((value: unknown): value is string => typeof value === "string").slice(0, 30)
+          : [];
+        const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\\s\\p{P}]+/gu, " ").trim();
+        let selected = 0;
+        const unmatched: string[] = [];
+        for (const answer of answers) {
+          const wanted = normalize(answer);
+          if (!wanted) continue;
+          const labels = Array.from(document.querySelectorAll("label, [role='radio'], [role='checkbox']"));
+          const match = labels.find((element) => {
+            const actual = normalize((element as HTMLElement).innerText || element.textContent || "");
+            return actual === wanted;
+          });
+          if (!match) {
+            unmatched.push(answer);
+            continue;
+          }
+          const input = match.matches("label")
+            ? ((match as HTMLLabelElement).control ?? match.querySelector("input[type='radio'], input[type='checkbox']"))
+            : null;
+          if (input instanceof HTMLInputElement) {
+            if (!input.checked) input.click();
+          } else if (match.getAttribute("aria-checked") !== "true") {
+            (match as HTMLElement).click();
+          }
+          selected += 1;
+        }
+        return { selected, unmatched };
+      }
+
       return undefined;
     });
   },
