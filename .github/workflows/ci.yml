@@ -1,13 +1,14 @@
-name: CI
+name: Build extension
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
-  verify:
+  verify-and-package:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -16,11 +17,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - name: Install dependencies
         run: npm install
       - name: Typecheck
         run: npm run typecheck
       - name: Unit tests
         run: npm test
-      - name: Production build
+      - name: Build Chrome extension
         run: npm run build
+      - name: Package extension ZIP
+        run: npm run zip
+      - name: Upload installable extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: course-assist-ai-extension
+          path: .output/*.zip
+          if-no-files-found: error
+          retention-days: 30
