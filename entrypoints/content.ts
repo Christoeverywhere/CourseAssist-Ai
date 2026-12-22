@@ -102,12 +102,14 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
       } catch {
         return { success: false, message: "Coursera blocked video playback or seeking. Press Play once, then start automation again." };
       }
-      video.addEventListener("ended", () => {
-        void browser.storage.local.get(AUTO_RUN_KEY).then((saved) => {
-          if (saved[AUTO_RUN_KEY] !== true) return;
+      ctx.addEventListener(video, "ended", () => {
+        void browser.storage.local.get(AUTO_RUN_KEY).then(async (saved) => {
+          if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true) return;
           const next = nextControlOrOutline();
           if (next) next.click();
-          else void browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+          else await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+        }).catch(() => {
+          // Ignore callbacks left pending during extension reload.
         });
       }, { once: true });
       return { success: true, message: "Media fast-forwarded to its final second. Waiting for its ended event before advancing." };
@@ -135,17 +137,24 @@ async function automateCurrentActivity(): Promise<{ success: boolean; message: s
   }
 }
 
-function startNavigationWatcher(): void {
-  window.setInterval(async () => {
-    const saved = await browser.storage.local.get(AUTO_RUN_KEY);
-    if (saved[AUTO_RUN_KEY] !== true || automationBusy) return;
-    const currentUrl = window.location.href;
-    if (currentUrl === lastHandledUrl) return;
-    lastHandledUrl = currentUrl;
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    if ((await browser.storage.local.get(AUTO_RUN_KEY))[AUTO_RUN_KEY] !== true) return;
-    const result = await automateCurrentActivity();
-    if (!result.success) await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+function startNavigationWatcher(ctx: { setInterval: (callback: () => void, delay: number) => unknown; setTimeout: (callback: () => void, delay: number) => unknown; isValid: boolean }): void {
+  // WXT clears lifecycle-bound timers when Chrome invalidates/reloads the extension.
+  ctx.setInterval(() => {
+    void (async () => {
+      try {
+        const saved = await browser.storage.local.get(AUTO_RUN_KEY);
+        if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true || automationBusy) return;
+        const currentUrl = window.location.href;
+        if (currentUrl === lastHandledUrl) return;
+        lastHandledUrl = currentUrl;
+        await new Promise<void>((resolve) => ctx.setTimeout(resolve, 1300));
+        if (!ctx.isValid || (await browser.storage.local.get(AUTO_RUN_KEY))[AUTO_RUN_KEY] !== true) return;
+        const result = await automateCurrentActivity();
+        if (!result.success && ctx.isValid) await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+      } catch {
+        // A pending callback can race with an extension reload. The new script owns future work.
+      }
+    })();
   }, 800);
 }
 
