@@ -162,7 +162,7 @@ function App() {
   async function markSuggestedAnswers(answerText: string) {
     const selections: QuizChoiceSelection[] = answerText.split(/\r?\n/)
       .map((line) => {
-        const match = line.trim().match(/^(?:question\s*)?(\\d+)\s*[:.)-]\s*([A-Z])\\b/i);
+        const match = line.trim().match(/^(?:question\s*)?(\d+)\s*[:.)-]\s*([A-Z])\b/i);
         if (!match) return null;
         const questionIndex = Number(match[1]) - 1;
         const optionIndex = match[2].toUpperCase().charCodeAt(0) - 65;
