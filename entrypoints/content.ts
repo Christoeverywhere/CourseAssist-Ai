@@ -36,7 +36,7 @@ export default defineContentScript({
 
     watchForVideos();
 
-    browser.runtime.onMessage.addListener((message) => {
+    browser.runtime.onMessage.addListener(async (message) => {
       if (message?.type === "COURSE_ASSIST_GET_COURSE_SNAPSHOT" ||
           message?.type === "COURSE_ASSIST_EXTRACT_PAGE") {
         return detectCourseSnapshot(document, window.location.href);
