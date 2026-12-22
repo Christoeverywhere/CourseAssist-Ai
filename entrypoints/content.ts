@@ -16,7 +16,7 @@ function visibleControls(): HTMLElement[] {
 }
 
 function controlLabel(element: HTMLElement): string {
-  return (element.innerText || element.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+  return (element.innerText || element.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
 }
 
 function findNextControl(): HTMLElement | null {
@@ -30,7 +30,7 @@ function findReadingCompletionControl(): HTMLElement | null {
 }
 
 function isReadingActivity(): boolean {
-  return /\\/(?:reading|article)(?:\\/|$)/i.test(window.location.pathname) ||
+  return /\/(?:reading|article)(?:\/|$)/i.test(window.location.pathname) ||
     /reading|article/i.test(document.querySelector("main h1, main h2")?.textContent ?? "");
 }
 
