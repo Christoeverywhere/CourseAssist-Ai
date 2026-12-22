@@ -41,56 +41,104 @@ async function prepareReadingActivity(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 900));
 }
 
-async function automateCurrentActivity(): Promise<{ success: boolean; message: string }> {
-  const videos = Array.from(document.querySelectorAll("video"))
-    .filter((video) => video.isConnected && Number.isFinite(video.duration) && video.duration > 1);
-  const video = videos
-    .map((candidate) => ({ candidate, area: candidate.getBoundingClientRect().width * candidate.getBoundingClientRect().height }))
-    .sort((a, b) => b.area - a.area)[0]?.candidate;
-
-  if (video) {
-    const next = findNextControl();
-    if (!next) return { success: false, message: "Video found, but no visible Next control was detected. Automation is paused on this activity." };
-
-    try {
-      video.currentTime = Math.max(0, video.duration - 1);
-      if (video.paused) await video.play();
-    } catch {
-      return { success: false, message: "The video could not be started or seeked. Automation is paused." };
-    }
-
-    video.addEventListener("ended", () => {
-      void browser.storage.local.get(AUTO_RUN_KEY).then((saved) => {
-        if (saved[AUTO_RUN_KEY] === true && next.isConnected) next.click();
+function findNextCourseActivity(): HTMLElement | null {
+  const snapshot = detectCourseSnapshot(document, window.location.href);
+  const currentPath = new URL(window.location.href).pathname;
+  const supported = snapshot.activities.filter((item) => item.kind === "lecture" || item.kind === "reading");
+  const currentIndex = supported.findIndex((item) => new URL(item.url).pathname === currentPath);
+  const nextItems = currentIndex >= 0 ? supported.slice(currentIndex + 1) : supported;
+  for (const item of nextItems) {
+    const link = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
+      .find((anchor) => {
+        try { return new URL(anchor.href, window.location.href).href === item.url &&
+          anchor.getBoundingClientRect().width > 0 && anchor.getBoundingClientRect().height > 0; }
+        catch { return false; }
       });
-    }, { once: true });
-    return { success: true, message: "Skipped to the final second. The next activity will open when the video ends." };
+    if (link) return link;
   }
+  return null;
+}
 
-  if (isReadingActivity()) {
-    await prepareReadingActivity();
-    const complete = findReadingCompletionControl();
-    if (complete) {
-      complete.click();
-      await new Promise((resolve) => setTimeout(resolve, 500));
+function nextControlOrOutline(): HTMLElement | null {
+  return findNextControl() ?? findNextCourseActivity();
+}
+
+let automationBusy = false;
+let lastHandledUrl = "";
+
+async function automateCurrentActivity(): Promise<{ success: boolean; message: string }> {
+  if (automationBusy) return { success: true, message: "Automation is already processing this activity." };
+  automationBusy = true;
+  try {
+    const videos = Array.from(document.querySelectorAll("video"))
+      .filter((video) => video.isConnected && Number.isFinite(video.duration) && video.duration > 1);
+    const video = videos
+      .map((candidate) => ({ candidate, area: candidate.getBoundingClientRect().width * candidate.getBoundingClientRect().height }))
+      .sort((a, b) => b.area - a.area)[0]?.candidate;
+
+    if (video) {
+      if (video.ended) {
+        const next = nextControlOrOutline();
+        if (next) { next.click(); return { success: true, message: "Video is complete. Opening the next visible course activity." }; }
+      }
+      try {
+        video.currentTime = Math.max(0, video.duration - 0.75);
+        if (video.paused) await video.play();
+      } catch {
+        return { success: false, message: "Coursera blocked video playback or seeking. Press Play once, then start automation again." };
+      }
+      video.addEventListener("ended", () => {
+        void browser.storage.local.get(AUTO_RUN_KEY).then((saved) => {
+          if (saved[AUTO_RUN_KEY] !== true) return;
+          const next = nextControlOrOutline();
+          if (next) next.click();
+          else void browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+        });
+      }, { once: true });
+      return { success: true, message: "Video fast-forwarded to its final second. Waiting for Coursera's ended event before advancing." };
     }
-  }
 
-  const next = findNextControl();
-  if (next) {
-    next.click();
-    return { success: true, message: isReadingActivity()
-      ? "Reading page scrolled to the end and its visible completion/Next control was activated."
-      : "Advanced using the visible Next control." };
-  }
+    if (isReadingActivity()) {
+      await prepareReadingActivity();
+      const complete = findReadingCompletionControl();
+      if (complete) {
+        complete.click();
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+    }
 
-  return { success: false, message: "No video or visible Next control was detected. Automation is paused on this activity." };
+    const next = nextControlOrOutline();
+    if (next) {
+      next.click();
+      return { success: true, message: isReadingActivity()
+        ? "Reading content reached the bottom; its visible completion control was clicked when available, then the next activity was opened."
+        : "Opened the next visible lecture or reading from the course outline." };
+    }
+    return { success: false, message: "No supported next lecture or reading link was visible. Expand the course outline and try again." };
+  } finally {
+    automationBusy = false;
+  }
+}
+
+function startNavigationWatcher(): void {
+  window.setInterval(async () => {
+    const saved = await browser.storage.local.get(AUTO_RUN_KEY);
+    if (saved[AUTO_RUN_KEY] !== true || automationBusy) return;
+    const currentUrl = window.location.href;
+    if (currentUrl === lastHandledUrl) return;
+    lastHandledUrl = currentUrl;
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    if ((await browser.storage.local.get(AUTO_RUN_KEY))[AUTO_RUN_KEY] !== true) return;
+    const result = await automateCurrentActivity();
+    if (!result.success) await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+  }, 800);
 }
 
 export default defineContentScript({
   matches: ["https://www.coursera.org/*"],
   runAt: "document_idle",
   main() {
+    startNavigationWatcher();
     browser.runtime.onMessage.addListener(async (message) => {
       if (message?.type === "COURSE_ASSIST_GET_COURSE_SNAPSHOT" ||
           message?.type === "COURSE_ASSIST_EXTRACT_PAGE") {
@@ -115,6 +163,7 @@ export default defineContentScript({
 
       if (message?.type === "COURSE_ASSIST_START_AUTO_RUN") {
         await browser.storage.local.set({ [AUTO_RUN_KEY]: true });
+        lastHandledUrl = window.location.href;
         return automateCurrentActivity();
       }
 
@@ -146,8 +195,9 @@ export default defineContentScript({
 
     void browser.storage.local.get(AUTO_RUN_KEY).then(async (saved) => {
       if (saved[AUTO_RUN_KEY] !== true) return;
-      // Let the new Coursera activity finish rendering before locating its controls.
+      // Let the current Coursera activity finish rendering before locating its controls.
       await new Promise((resolve) => setTimeout(resolve, 1200));
+      lastHandledUrl = window.location.href;
       const result = await automateCurrentActivity();
       if (!result.success) {
         await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
