@@ -122,7 +122,7 @@ function App() {
       setAutoRunning(result.success);
       setStatus(result.message);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not start course automation.");
+      setAutoRunning(false);\n      setStatus(error instanceof Error && /receiving end|could not establish connection|message port/i.test(error.message)\n        ? "CourseAssist is not connected to this Coursera tab. Reload the extension in chrome://extensions, refresh the Coursera page, then try again."\n        : error instanceof Error ? error.message : "Could not start course automation.");
     } finally {
       setVideoBusy(false);
     }
@@ -265,10 +265,10 @@ function App() {
         </section>
 
         <section className="section-card">
-          <div className="section-heading"><div><h3>Course Auto-Runner</h3><p>Skip videos and advance through visible course activities</p></div><span className="mini-tag">{autoRunning ? "RUNNING" : "READY"}</span></div>
+          <div className="section-heading"><div><h3>Course Auto-Runner</h3><p>Complete supported videos and readings, then move through the course</p></div><span className="mini-tag">{autoRunning ? "RUNNING" : "READY"}</span></div>
           <button className="primary-button video-skip-button" onClick={() => void startAutoRun()} disabled={videoBusy || autoRunning}>{videoBusy ? "Starting…" : "Start course automation"}</button>
           <button className="secondary-button" onClick={() => void stopAutoRun()} disabled={!autoRunning}>Stop automation</button>
-          <p className="inline-status">The runner seeks the current video to its final second, then follows a visible Next control. It continues on subsequent pages while running. If a page has no recognizable Next control, it stops. AI quiz answers can be generated and selected in the AI quiz tab; review and submit quiz answers there.</p>
+          <p className="inline-status">The runner seeks each video near its end and lets playback reach the ended state, scrolls readings to the bottom and activates a visible completion control, then follows Next. It continues after Coursera page changes. It pauses when Coursera does not expose a supported completion or navigation control. Refresh the Coursera tab after installing an extension update.</p>
           <button className="secondary-button" onClick={() => void jumpVideoToEnd()} disabled={videoBusy}>Jump current video to final second</button>
         </section>
 
