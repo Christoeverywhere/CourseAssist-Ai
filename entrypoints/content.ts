@@ -16,16 +16,16 @@ function visibleControls(): HTMLElement[] {
 }
 
 function controlLabel(element: HTMLElement): string {
-  return (element.innerText || element.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+  return (element.innerText || element.getAttribute("aria-label") || element.getAttribute("title") || "").replace(/\s+/g, " ").trim();
 }
 
 function findNextControl(): HTMLElement | null {
-  const exact = /^(next|continue|next lesson|next item|go to next|continue to next)$/i;
+  const exact = /^(next|continue|next lesson|next item|next activity|go to next|continue to next)$/i;
   return visibleControls().find((element) => exact.test(controlLabel(element))) ?? null;
 }
 
 function findReadingCompletionControl(): HTMLElement | null {
-  const complete = /^(mark as complete|complete reading|mark complete|done|finish reading|complete)$/i;
+  const complete = /^(mark as completed?|complete reading|mark complete|done|finish reading|complete)$/i;
   return visibleControls().find((element) => complete.test(controlLabel(element))) ?? null;
 }
 
