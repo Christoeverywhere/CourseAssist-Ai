@@ -31,6 +31,7 @@ function App() {
   const [scanning, setScanning] = useState(false);
   const [provider, setProvider] = useState<AiProvider>("openai");
   const [apiKey, setApiKey] = useState("");
+  const [apiKeys, setApiKeys] = useState<Partial<Record<AiProvider, string>>>({});
   const [model, setModel] = useState("gpt-4o-mini");
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -42,14 +43,21 @@ function App() {
   const [activeSection, setActiveSection] = useState<"course" | "quiz" | "settings">("course");
 
   useEffect(() => {
-    void browser.storage.local.get(["courseAssistApiKey", "courseAssistModel", "courseAssistProvider"]).then((saved) => {
-      if (typeof saved.courseAssistApiKey === "string") {
-        setApiKey(saved.courseAssistApiKey);
-        setKeySaved(Boolean(saved.courseAssistApiKey));
+    void browser.storage.local.get(["courseAssistApiKey", "courseAssistApiKeys", "courseAssistModel", "courseAssistProvider"]).then((saved) => {
+      const savedProvider = typeof saved.courseAssistProvider === "string" && AI_PROVIDERS.some((item) => item.id === saved.courseAssistProvider)
+        ? saved.courseAssistProvider as AiProvider
+        : "openai";
+      const storedKeys = saved.courseAssistApiKeys && typeof saved.courseAssistApiKeys === "object"
+        ? saved.courseAssistApiKeys as Partial<Record<AiProvider, string>>
+        : {};
+      // Migrate the previous single-key setting to the currently selected provider.
+      if (!storedKeys[savedProvider] && typeof saved.courseAssistApiKey === "string") {
+        storedKeys[savedProvider] = saved.courseAssistApiKey;
       }
-      if (typeof saved.courseAssistProvider === "string" && AI_PROVIDERS.some((item) => item.id === saved.courseAssistProvider)) {
-        setProvider(saved.courseAssistProvider as AiProvider);
-      }
+      setProvider(savedProvider);
+      setApiKeys(storedKeys);
+      setApiKey(storedKeys[savedProvider] ?? "");
+      setKeySaved(Boolean(storedKeys[savedProvider]));
       if (typeof saved.courseAssistModel === "string" && saved.courseAssistModel) setModel(saved.courseAssistModel);
     });
   }, []);
@@ -115,6 +123,8 @@ function App() {
 
   function changeProvider(nextProvider: AiProvider) {
     setProvider(nextProvider);
+    setApiKey(apiKeys[nextProvider] ?? "");
+    setKeySaved(Boolean(apiKeys[nextProvider]));
     setModel(AI_PROVIDERS.find((item) => item.id === nextProvider)?.defaultModel ?? "");
     setAvailableModels([]);
     setKeySaved(false);
@@ -141,6 +151,7 @@ function App() {
   async function saveSettings() {
     await browser.storage.local.set({
       courseAssistProvider: provider,
+      courseAssistApiKeys: { ...apiKeys, [provider]: apiKey.trim() },
       courseAssistApiKey: apiKey.trim(),
       courseAssistModel: model.trim(),
     });
@@ -236,7 +247,7 @@ function App() {
           {AI_PROVIDERS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
         <label htmlFor="api-key">{AI_PROVIDERS.find((item) => item.id === provider)?.label ?? "Provider"} API key</label>
-        <input id="api-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setKeySaved(false); }} placeholder="Paste this provider's API key" />
+        <input id="api-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setApiKeys((current) => ({ ...current, [provider]: event.target.value })); setKeySaved(false); }} placeholder="Paste this provider's API key" />
         <label htmlFor="model">Model ID</label>
         <input id="model" list="available-models" value={model} onChange={(event) => setModel(event.target.value)} placeholder={AI_PROVIDERS.find((item) => item.id === provider)?.modelHint ?? "Enter provider model ID"} />
         <datalist id="available-models">
