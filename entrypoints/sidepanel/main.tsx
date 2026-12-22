@@ -37,7 +37,6 @@ function App() {
   const [loadingModels, setLoadingModels] = useState(false);
   const [keySaved, setKeySaved] = useState(false);
   const [quizText, setQuizText] = useState("");
-  const [answer, setAnswer] = useState("");
   const [quizBusy, setQuizBusy] = useState(false);
   const [videoStatus, setVideoStatus] = useState("Choose a speed to apply it to videos on this page.");
   const [activeSection, setActiveSection] = useState<"course" | "quiz" | "settings">("course");
@@ -110,7 +109,6 @@ function App() {
   }
 
   async function captureQuiz() {
-    setAnswer("");
     try {
       const result = await sendMessage<VisibleQuiz>("COURSE_ASSIST_CAPTURE_QUIZ");
       setQuizText(result.text);
