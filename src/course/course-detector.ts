@@ -32,12 +32,12 @@ export function classifyActivity(url: string, label = ""): ActivityKind {
 
   // Coursera course-outline links often use opaque slugs, while the visible
   // row metadata says "Video", "Reading", "Practice Assignment", etc.
-  const normalizedLabel = label.replace(/\\s+/g, " ").trim();
-  if (/\\bvideo\\b/i.test(normalizedLabel)) return "lecture";
-  if (/\\breading\\b/i.test(normalizedLabel)) return "reading";
-  if (/\\b(?:quiz|exam|assessment)\\b/i.test(normalizedLabel)) return "quiz";
-  if (/\\b(?:assignment|practice assignment)\\b/i.test(normalizedLabel)) return "assignment";
-  if (/\\b(?:ungraded app item|lab)\\b/i.test(normalizedLabel)) return "lab";
+  const normalizedLabel = label.replace(/\s+/g, " ").trim();
+  if (/\bvideo\b/i.test(normalizedLabel)) return "lecture";
+  if (/\breading\b/i.test(normalizedLabel)) return "reading";
+  if (/\b(?:quiz|exam|assessment)\b/i.test(normalizedLabel)) return "quiz";
+  if (/\b(?:assignment|practice assignment)\b/i.test(normalizedLabel)) return "assignment";
+  if (/\b(?:ungraded app item|lab)\b/i.test(normalizedLabel)) return "lab";
 
   return "other";
 }
