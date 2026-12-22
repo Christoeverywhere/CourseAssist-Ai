@@ -103,7 +103,7 @@ export function markVisibleQuizAnswers(
       ? option.control ?? option.querySelector("input[type='radio'], input[type='checkbox']")
       : option;
     if (input instanceof HTMLInputElement) {
-      if (!input.checked) option.click();
+      if (!input.checked) (option as HTMLElement).click();
     } else if (option.getAttribute("aria-checked") !== "true") {
       (option as HTMLElement).click();
     }
