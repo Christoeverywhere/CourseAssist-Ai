@@ -98,9 +98,18 @@ async function advanceQueue(ctx: ContentScriptContext): Promise<{ success: boole
   const queue = Array.isArray(saved[RUN_QUEUE_KEY]) ? saved[RUN_QUEUE_KEY] as RunActivity[] : [];
   const nextIndex = Number(saved[RUN_INDEX_KEY] ?? 0) + 1;
   if (nextIndex >= queue.length) {
+    // The outline may expose only the currently selected lesson. Fall back to
+    // Coursera's own Next control instead of stopping after that one item.
+    const nextControl = findNextControl();
+    if (nextControl) {
+      await browser.storage.local.set({ [RUN_INDEX_KEY]: nextIndex, [RUN_HANDLED_KEY]: "" });
+      await saveRunStatus("Course outline queue ended; following Coursera's Next control…", queue.length, queue.length);
+      nextControl.click();
+      return { success: true, message: "Following Coursera's Next control to continue the course." };
+    }
     await browser.storage.local.set({ [AUTO_RUN_KEY]: false, [RUN_INDEX_KEY]: nextIndex });
-    await saveRunStatus("Course activity queue finished.", queue.length, queue.length);
-    return { success: true, message: "Finished every activity detected in the course outline." };
+    await saveRunStatus("No further activity was found in the outline or Next controls.", queue.length, queue.length);
+    return { success: false, message: "No next activity was available. Automation stopped at the end of the detected course content." };
   }
   const next = queue[nextIndex];
   await browser.storage.local.set({ [RUN_INDEX_KEY]: nextIndex });
@@ -138,7 +147,9 @@ async function automateCurrentActivity(ctx: ContentScriptContext): Promise<{ suc
       await browser.storage.local.set({ [RUN_INDEX_KEY]: index });
     } else if (currentIndex < 0) {
       const first = queue[index];
-      if (first) {
+      // Only redirect on the initial course page before any activity has been
+      // handled. Later pages can be reached through Coursera's own Next button.
+      if (first && index === 0 && !saved[RUN_HANDLED_KEY]) {
         await saveRunStatus(`Opening ${first.title} (1/${queue.length})…`, 0, queue.length);
         window.location.assign(first.url);
         return { success: true, message: `Opening ${first.title}.` };
@@ -246,10 +257,11 @@ function startNavigationWatcher(ctx: ContentScriptContext): void {
         const queue = Array.isArray(state[RUN_QUEUE_KEY]) ? state[RUN_QUEUE_KEY] as RunActivity[] : [];
         const index = Number(state[RUN_INDEX_KEY] ?? 0);
         const activity = queue[index];
-        if (!activity) return;
-        const target = new URL(activity.url);
         const here = new URL(window.location.href);
-        if (target.pathname === here.pathname && state[RUN_HANDLED_KEY] !== window.location.href) {
+        const targetMatches = activity ? new URL(activity.url).pathname === here.pathname : false;
+        // A page reached through Coursera's Next control may not have been in
+        // the initial visible-link queue. Still process it instead of exiting.
+        if ((targetMatches || !activity) && state[RUN_HANDLED_KEY] !== window.location.href) {
           await automateCurrentActivity(ctx);
         }
       } catch {
