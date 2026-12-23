@@ -56,7 +56,6 @@ function App() {
       if (value?.message) setRunnerStatus(value.message);
     };
     browser.storage.onChanged.addListener(onStorageChanged);
-    return () => browser.storage.onChanged.removeListener(onStorageChanged);
     void browser.storage.local.get(["courseAssistApiKey", "courseAssistApiKeys", "courseAssistModel", "courseAssistProvider"]).then((saved) => {
       const savedProvider = typeof saved.courseAssistProvider === "string" && AI_PROVIDERS.some((item) => item.id === saved.courseAssistProvider)
         ? saved.courseAssistProvider as AiProvider
@@ -74,6 +73,7 @@ function App() {
       setKeySaved(Boolean(storedKeys[savedProvider]));
       if (typeof saved.courseAssistModel === "string" && saved.courseAssistModel) setModel(saved.courseAssistModel);
     });
+    return () => browser.storage.onChanged.removeListener(onStorageChanged);
   }, []);
 
   async function getActiveTab() {
