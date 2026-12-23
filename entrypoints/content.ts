@@ -3,12 +3,21 @@ import { detectCourseSnapshot } from "../src/course/course-detector";
 import { extractVisibleQuiz, markVisibleQuizAnswers, type QuizChoiceSelection } from "../src/quiz/extract-visible-quiz";
 
 const AUTO_RUN_KEY = "courseAssistAutoRun";
+const RUN_QUEUE_KEY = "courseAssistRunQueue";
+const RUN_INDEX_KEY = "courseAssistRunIndex";
+const RUN_STATUS_KEY = "courseAssistRunStatus";
 
 type ContentScriptContext = {
   setInterval: (callback: () => void, delay: number) => unknown;
   setTimeout: (callback: () => void, delay: number) => unknown;
   isValid: boolean;
 };
+
+type RunActivity = { title: string; url: string; kind: string };
+
+function wait(ctx: ContentScriptContext, ms: number): Promise<void> {
+  return new Promise((resolve) => ctx.setTimeout(resolve, ms));
+}
 
 function visibleControls(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>(
@@ -29,139 +38,219 @@ function controlLabel(element: HTMLElement): string {
     element.getAttribute("title") || inputValue).replace(/\s+/g, " ").trim();
 }
 
+function findReadingCompletionControl(): HTMLElement | null {
+  const complete = /(?:mark\s+(?:this\s+)?(?:reading\s+)?as\s+complete(?:d)?|complete\s+reading|mark\s+complete|finish\s+reading|i'?ve\s+finished\s+reading)/i;
+  return visibleControls().find((element) => complete.test(controlLabel(element))) ?? null;
+}
+
 function findNextControl(): HTMLElement | null {
   const exact = /^(next|continue|next lesson|next item|next activity|go to next|continue to next)$/i;
   return visibleControls().find((element) => exact.test(controlLabel(element))) ?? null;
 }
 
-function findReadingCompletionControl(): HTMLElement | null {
-  const complete = /mark\s+as\s+completed?|complete\s+reading|mark\s+complete|finish\s+reading/i;
-  return visibleControls().find((element) => complete.test(controlLabel(element))) ?? null;
-}
-
-function isReadingActivity(): boolean {
-  return Boolean(findReadingCompletionControl()) ||
-    /\/(?:reading|article|supplement)(?:\/|$)/i.test(window.location.pathname) ||
-    /reading|article|supplement/i.test(document.querySelector("main h1, main h2")?.textContent ?? "");
-}
-
-async function prepareReadingActivity(): Promise<void> {
-  const main = document.querySelector<HTMLElement>("main");
-  if (main) main.scrollTo({ top: main.scrollHeight, behavior: "instant" });
-  window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
-  await new Promise((resolve) => setTimeout(resolve, 350));
-}
-
-function findNextCourseActivity(): HTMLElement | null {
+function buildRunQueue(): RunActivity[] {
   const snapshot = detectCourseSnapshot(document, window.location.href);
-  const currentPath = new URL(window.location.href).pathname;
-  const supported = snapshot.activities.filter((item) => item.kind === "lecture" || item.kind === "reading");
-  const currentIndex = supported.findIndex((item) => new URL(item.url).pathname === currentPath);
-  const nextItems = currentIndex >= 0 ? supported.slice(currentIndex + 1) : supported;
-  for (const item of nextItems) {
-    const link = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
-      .find((anchor) => {
-        try { return new URL(anchor.href, window.location.href).href === item.url &&
-          anchor.getBoundingClientRect().width > 0 && anchor.getBoundingClientRect().height > 0; }
-        catch { return false; }
-      });
-    if (link) return link;
+  const seen = new Set<string>();
+  const queue: RunActivity[] = [];
+  for (const item of snapshot.activities) {
+    if (item.kind === "other" || seen.has(item.url)) continue;
+    seen.add(item.url);
+    queue.push({ title: item.title, url: item.url, kind: item.kind });
   }
-  return null;
+  return queue;
 }
 
-function nextControlOrOutline(): HTMLElement | null {
-  return findNextControl() ?? findNextCourseActivity();
+function currentPageKind(): string {
+  const snapshot = detectCourseSnapshot(document, window.location.href);
+  if (snapshot.pageKind !== "course" && snapshot.pageKind !== "unknown") return snapshot.pageKind;
+  const heading = document.querySelector("main h1, main h2, h1, h2")?.textContent ?? "";
+  const path = window.location.pathname;
+  if (findReadingCompletionControl() || /reading|article|supplement|resource/i.test(heading) ||
+      /reading|article|supplement/i.test(path)) return "reading";
+  if (document.querySelector("video")) return "lecture";
+  if (/quiz|assessment|exam/i.test(heading + " " + path)) return "quiz";
+  return "other";
+}
+
+function findMedia(): HTMLMediaElement | null {
+  const candidates = Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"))
+    .filter((media) => media.isConnected && Number.isFinite(media.duration) && media.duration > 1);
+  return candidates
+    .map((candidate) => ({
+      candidate,
+      area: candidate.getBoundingClientRect().width * candidate.getBoundingClientRect().height,
+      video: candidate instanceof HTMLVideoElement ? 1 : 0,
+    }))
+    .sort((a, b) => b.video - a.video || b.area - a.area)[0]?.candidate ?? null;
+}
+
+async function saveRunStatus(message: string, completed?: number, total?: number): Promise<void> {
+  await browser.storage.local.set({
+    [RUN_STATUS_KEY]: { message, completed, total, updatedAt: Date.now() },
+  });
+}
+
+async function advanceQueue(ctx: ContentScriptContext): Promise<{ success: boolean; message: string }> {
+  if (!ctx.isValid) return { success: false, message: "Extension context was reloaded." };
+  const saved = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY, AUTO_RUN_KEY]);
+  if (saved[AUTO_RUN_KEY] !== true) return { success: false, message: "Automation stopped." };
+  const queue = Array.isArray(saved[RUN_QUEUE_KEY]) ? saved[RUN_QUEUE_KEY] as RunActivity[] : [];
+  const nextIndex = Number(saved[RUN_INDEX_KEY] ?? 0) + 1;
+  if (nextIndex >= queue.length) {
+    await browser.storage.local.set({ [AUTO_RUN_KEY]: false, [RUN_INDEX_KEY]: nextIndex });
+    await saveRunStatus("Course activity queue finished.", queue.length, queue.length);
+    return { success: true, message: "Finished every activity detected in the course outline." };
+  }
+  const next = queue[nextIndex];
+  await browser.storage.local.set({ [RUN_INDEX_KEY]: nextIndex });
+  await saveRunStatus(`Opening ${next.title} (${nextIndex + 1}/${queue.length})…`, nextIndex, queue.length);
+  const link = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]")).find((anchor) => {
+    try { return new URL(anchor.href, window.location.href).href === next.url; }
+    catch { return false; }
+  });
+  if (link) link.click();
+  else window.location.assign(next.url);
+  return { success: true, message: `Moving to ${next.title}.` };
 }
 
 let automationBusy = false;
-let lastHandledUrl = "";
 
 async function automateCurrentActivity(ctx: ContentScriptContext): Promise<{ success: boolean; message: string }> {
   if (automationBusy) return { success: true, message: "Automation is already processing this activity." };
   automationBusy = true;
   try {
-    // Prefer Coursera's own completion action whenever it is visible.
-    const readingComplete = findReadingCompletionControl();
-    if (readingComplete) {
-      readingComplete.click();
-      await new Promise((resolve) => setTimeout(resolve, 450));
-      const nextAfterComplete = nextControlOrOutline();
-      if (nextAfterComplete) nextAfterComplete.click();
-      return { success: true, message: "Clicked Coursera's visible reading completion control." };
+    const saved = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY, AUTO_RUN_KEY]);
+    if (saved[AUTO_RUN_KEY] !== true) return { success: false, message: "Automation is stopped." };
+    const queue = Array.isArray(saved[RUN_QUEUE_KEY]) ? saved[RUN_QUEUE_KEY] as RunActivity[] : [];
+    let index = Number(saved[RUN_INDEX_KEY] ?? 0);
+    if (!queue.length) {
+      await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+      return { success: false, message: "No course activities were found. Open the course outline, expand its modules, and start again." };
     }
-
-    const videos = Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"))
-      .filter((video) => video.isConnected && Number.isFinite(video.duration) && video.duration > 1);
-    const video = videos
-      .map((candidate) => ({ candidate, area: candidate.getBoundingClientRect().width * candidate.getBoundingClientRect().height }))
-      .sort((a, b) => b.area - a.area)[0]?.candidate;
-
-    if (video) {
-      if (video.ended) {
-        const next = nextControlOrOutline();
-        if (next) { next.click(); return { success: true, message: "Video is complete. Opening the next visible course activity." }; }
-      }
-      try {
-        video.currentTime = Math.max(0, video.duration - 0.75);
-        if (video.paused) await video.play();
-      } catch {
-        return { success: false, message: "Coursera blocked video playback or seeking. Press Play once, then start automation again." };
-      }
-      video.addEventListener("ended", () => {
-        void browser.storage.local.get(AUTO_RUN_KEY).then(async (saved) => {
-          if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true) return;
-          const next = nextControlOrOutline();
-          if (next) next.click();
-          else await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
-        }).catch(() => {
-          // Ignore callbacks left pending during extension reload.
-        });
-      }, { once: true });
-      return { success: true, message: "Media fast-forwarded to its final second. Waiting for its ended event before advancing." };
-    }
-
-    if (isReadingActivity()) {
-      await prepareReadingActivity();
-      const complete = findReadingCompletionControl();
-      if (complete) {
-        complete.click();
-        await new Promise((resolve) => setTimeout(resolve, 700));
+    const currentUrl = new URL(window.location.href);
+    const currentIndex = queue.findIndex((item) => {
+      const target = new URL(item.url);
+      return target.origin === currentUrl.origin && target.pathname === currentUrl.pathname;
+    });
+    if (currentIndex >= 0 && currentIndex !== index) {
+      index = currentIndex;
+      await browser.storage.local.set({ [RUN_INDEX_KEY]: index });
+    } else if (currentIndex < 0) {
+      const first = queue[index];
+      if (first) {
+        await saveRunStatus(`Opening ${first.title} (1/${queue.length})…`, 0, queue.length);
+        window.location.assign(first.url);
+        return { success: true, message: `Opening ${first.title}.` };
       }
     }
 
-    const next = nextControlOrOutline();
+    const activity = queue[index];
+    const kind = activity?.kind ?? currentPageKind();
+    await saveRunStatus(`Processing ${activity?.title ?? document.title} (${index + 1}/${queue.length}) — ${kind}…`, index, queue.length);
+
+    // Reading pages can contain an audio player; handle the reading first.
+    if (kind === "reading" || findReadingCompletionControl()) {
+      const main = document.querySelector<HTMLElement>("main") ?? document.body;
+      main.scrollTo({ top: main.scrollHeight, behavior: "instant" });
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+      await wait(ctx, 900);
+      if (!ctx.isValid) return { success: false, message: "Extension context was reloaded." };
+      const completion = findReadingCompletionControl();
+      if (completion) {
+        completion.click();
+        await wait(ctx, 900);
+        if (!ctx.isValid) return { success: false, message: "Extension context was reloaded." };
+        return advanceQueue(ctx);
+      }
+      await saveRunStatus(`Reading page reached the bottom, but no Coursera completion control was found: ${activity?.title ?? document.title}. Paused so this item is not falsely marked complete.`, index, queue.length);
+      await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+      return { success: false, message: "Reading reached the bottom, but its completion control was not found. Automation paused on this reading." };
+    }
+
+    if (kind === "lecture" || kind === "other") {
+      const media = findMedia();
+      if (media) {
+        const onEnded = () => {
+          void browser.storage.local.get(AUTO_RUN_KEY).then(async (state) => {
+            if (!ctx.isValid || state[AUTO_RUN_KEY] !== true) return;
+            await advanceQueue(ctx);
+          }).catch(() => {});
+        };
+        media.addEventListener("ended", onEnded, { once: true });
+        try {
+          media.currentTime = Math.max(0, media.duration - 0.75);
+          if (media.paused) await media.play();
+        } catch {
+          media.removeEventListener("ended", onEnded);
+          await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+          return { success: false, message: "Coursera blocked seeking or playback. Start playback manually, then restart automation." };
+        }
+        await saveRunStatus(`Fast-forwarded ${activity?.title ?? "video"} to its final second. Waiting for playback to finish before advancing…`, index, queue.length);
+        return { success: true, message: "Video moved to its final second. It will advance automatically when playback ends." };
+      }
+    }
+
+    if (kind === "quiz" || kind === "assignment" || kind === "discussion" || kind === "lab") {
+      await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+      const message = `Paused at ${kind}: ${activity?.title ?? document.title}. This activity needs its own supported interaction; it was not silently skipped.`;
+      await saveRunStatus(message, index, queue.length);
+      return { success: false, message };
+    }
+
+    const next = findNextControl();
     if (next) {
       next.click();
-      return { success: true, message: isReadingActivity()
-        ? "Reading content reached the bottom; its visible completion control was clicked when available, then the next activity was opened."
-        : "Opened the next visible lecture or reading from the course outline." };
+      return { success: true, message: "Advanced using Coursera's visible Next control." };
     }
-    return { success: false, message: "No supported next lecture or reading link was visible. Expand the course outline and try again." };
+    await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+    return { success: false, message: `Could not identify how to complete ${activity?.title ?? "this activity"}. Automation paused instead of skipping it.` };
   } finally {
     automationBusy = false;
   }
 }
 
+async function startCourseRun(ctx: ContentScriptContext): Promise<{ success: boolean; message: string }> {
+  const queue = buildRunQueue();
+  if (!queue.length) {
+    return { success: false, message: "No course outline activities detected. Open the course page and expand the modules so their lesson links are visible, then try again." };
+  }
+  const currentUrl = new URL(window.location.href);
+  let index = queue.findIndex((item) => {
+    const target = new URL(item.url);
+    return target.origin === currentUrl.origin && target.pathname === currentUrl.pathname;
+  });
+  if (index < 0) index = 0;
+  await browser.storage.local.set({
+    [AUTO_RUN_KEY]: true,
+    [RUN_QUEUE_KEY]: queue,
+    [RUN_INDEX_KEY]: index,
+  });
+  await saveRunStatus(`Starting ${queue[index].title} (${index + 1}/${queue.length})…`, index, queue.length);
+  return automateCurrentActivity(ctx);
+}
+
 function startNavigationWatcher(ctx: ContentScriptContext): void {
-  // WXT clears lifecycle-bound timers when Chrome invalidates/reloads the extension.
   ctx.setInterval(() => {
     void (async () => {
       try {
         const saved = await browser.storage.local.get(AUTO_RUN_KEY);
         if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true || automationBusy) return;
-        const currentUrl = window.location.href;
-        if (currentUrl === lastHandledUrl) return;
-        lastHandledUrl = currentUrl;
-        await new Promise<void>((resolve) => ctx.setTimeout(resolve, 1300));
-        if (!ctx.isValid || (await browser.storage.local.get(AUTO_RUN_KEY))[AUTO_RUN_KEY] !== true) return;
-        const result = await automateCurrentActivity(ctx);
-        if (!result.success && ctx.isValid) await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+        // The content script is recreated on full navigation; this also covers Coursera SPA transitions.
+        const state = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY]);
+        const queue = Array.isArray(state[RUN_QUEUE_KEY]) ? state[RUN_QUEUE_KEY] as RunActivity[] : [];
+        const index = Number(state[RUN_INDEX_KEY] ?? 0);
+        const activity = queue[index];
+        if (!activity) return;
+        const target = new URL(activity.url);
+        const here = new URL(window.location.href);
+        if (target.pathname === here.pathname) {
+          await automateCurrentActivity(ctx);
+        }
       } catch {
-        // A pending callback can race with an extension reload. The new script owns future work.
+        // Extension reloads can invalidate pending storage operations.
       }
     })();
-  }, 800);
+  }, 1200);
 }
 
 export default defineContentScript({
@@ -179,9 +268,9 @@ export default defineContentScript({
         const videos = Array.from(document.querySelectorAll("video"))
           .filter((candidate) => candidate.isConnected && Number.isFinite(candidate.duration) && candidate.duration > 1);
         if (!videos.length) return { success: false, error: "No ready video was found. Load the lecture video and try again." };
-        const video = videos
-          .map((candidate) => ({ candidate, area: candidate.getBoundingClientRect().width * candidate.getBoundingClientRect().height }))
-          .sort((a, b) => b.area - a.area)[0].candidate;
+        const video = videos.sort((a, b) =>
+          b.getBoundingClientRect().width * b.getBoundingClientRect().height -
+          a.getBoundingClientRect().width * a.getBoundingClientRect().height)[0];
         const targetTime = Math.max(0, video.duration - 1);
         try {
           video.currentTime = targetTime;
@@ -191,14 +280,11 @@ export default defineContentScript({
         }
       }
 
-      if (message?.type === "COURSE_ASSIST_START_AUTO_RUN") {
-        await browser.storage.local.set({ [AUTO_RUN_KEY]: true });
-        lastHandledUrl = window.location.href;
-        return automateCurrentActivity(ctx);
-      }
+      if (message?.type === "COURSE_ASSIST_START_AUTO_RUN") return startCourseRun(ctx);
 
       if (message?.type === "COURSE_ASSIST_STOP_AUTO_RUN") {
         await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
+        await saveRunStatus("Course automation stopped.");
         return { success: true, message: "Course automation stopped." };
       }
 
@@ -219,19 +305,14 @@ export default defineContentScript({
           : [];
         return markVisibleQuizAnswers(document, selections);
       }
-
       return undefined;
     });
 
     void browser.storage.local.get(AUTO_RUN_KEY).then(async (saved) => {
       if (saved[AUTO_RUN_KEY] !== true) return;
-      // Let the current Coursera activity finish rendering before locating its controls.
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      lastHandledUrl = window.location.href;
-      const result = await automateCurrentActivity(ctx);
-      if (!result.success) {
-        await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
-      }
-    });
+      await wait(ctx, 1400);
+      if (!ctx.isValid) return;
+      await automateCurrentActivity(ctx);
+    }).catch(() => {});
   },
 });
