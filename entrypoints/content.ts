@@ -208,8 +208,32 @@ async function automateCurrentActivity(ctx: ContentScriptContext): Promise<{ suc
     }
 
     if (kind === "quiz" || kind === "assignment" || kind === "discussion" || kind === "lab") {
+      // The requested course-run mode skips assessment-style activities. Never
+      // answer or submit them; use Coursera navigation to move past them.
+      const skipControl = findNextControl();
+      if (skipControl) {
+        await saveRunStatus(`Skipping ${kind}: ${activity?.title ?? document.title}. Moving to the next course activity…`, index, queue.length);
+        skipControl.click();
+        return { success: true, message: `Skipped ${kind} using Coursera's next control.` };
+      }
+      if (index + 1 < queue.length) {
+        await saveRunStatus(`Skipping ${kind}: opening the next detected course activity…`, index, queue.length);
+        return advanceQueue(ctx);
+      }
+      // If the current page is an assessment and Coursera has no explicit
+      // Next button, try the course outline's next supported activity.
+      const nextActivity = queue.slice(index + 1).find((item) =>
+        item.kind === "lecture" || item.kind === "reading" || item.kind === "other"
+      );
+      if (nextActivity) {
+        const nextPosition = queue.indexOf(nextActivity);
+        await browser.storage.local.set({ [RUN_INDEX_KEY]: nextPosition });
+        await saveRunStatus(`Skipping ${kind}; opening ${nextActivity.title}…`, nextPosition, queue.length);
+        window.location.assign(nextActivity.url);
+        return { success: true, message: `Skipped ${kind} and opened the next supported activity.` };
+      }
       await browser.storage.local.set({ [AUTO_RUN_KEY]: false });
-      const message = `Paused at ${kind}: ${activity?.title ?? document.title}. This activity needs its own supported interaction; it was not silently skipped.`;
+      const message = `No next reading or video activity was found after ${kind}: ${activity?.title ?? document.title}. Automation stopped because Coursera exposed no next navigation target.`;
       await saveRunStatus(message, index, queue.length);
       return { success: false, message };
     }
@@ -262,7 +286,10 @@ function startNavigationWatcher(ctx: ContentScriptContext): void {
         const targetMatches = activity ? new URL(activity.url).pathname === here.pathname : false;
         // A page reached through Coursera's Next control may not have been in
         // the initial visible-link queue. Still process it instead of exiting.
-        if ((targetMatches || !activity) && state[RUN_HANDLED_KEY] !== window.location.href) {
+        // Coursera may navigate to an activity that was not present in the
+        // initial outline scan. Any new URL is eligible for classification;
+        // the handled-URL guard prevents reprocessing the same page.
+        if (state[RUN_HANDLED_KEY] !== window.location.href) {
           await automateCurrentActivity(ctx);
         }
       } catch {
