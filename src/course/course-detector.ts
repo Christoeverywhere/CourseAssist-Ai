@@ -15,7 +15,7 @@ const ACTIVITY_RULES: Array<{ kind: ActivityKind; pattern: RegExp }> = [
   { kind: "lecture", pattern: /\/(?:lecture|video|lesson)(?:\/|$)/i },
   { kind: "quiz", pattern: /\/(?:quiz|exam|assessment)(?:\/|$)/i },
   { kind: "assignment", pattern: /\/(?:assignment|peer-review)(?:\/|$)/i },
-  { kind: "reading", pattern: /\/(?:reading|article)(?:\/|$)/i },
+  { kind: "reading", pattern: /\/(?:reading|article|supplement|resource)(?:\/|$)/i },
   { kind: "discussion", pattern: /\/(?:discussion|forum)(?:\/|$)/i },
   { kind: "lab", pattern: /\/(?:ungradedLab|lab|plugin)(?:\/|$)/i },
 ];
@@ -34,10 +34,10 @@ export function classifyActivity(url: string, label = ""): ActivityKind {
   // row metadata says "Video", "Reading", "Practice Assignment", etc.
   const normalizedLabel = label.replace(/\s+/g, " ").trim();
   if (/\bvideo\b/i.test(normalizedLabel)) return "lecture";
-  if (/\breading\b/i.test(normalizedLabel)) return "reading";
+  if (/\b(?:reading|article|supplement|resource)\b/i.test(normalizedLabel)) return "reading";
   if (/\b(?:quiz|exam|assessment)\b/i.test(normalizedLabel)) return "quiz";
   if (/\b(?:assignment|practice assignment)\b/i.test(normalizedLabel)) return "assignment";
-  if (/\b(?:ungraded app item|lab)\b/i.test(normalizedLabel)) return "lab";
+  if (/\b(?:ungraded app item|lab|practice lab)\b/i.test(normalizedLabel)) return "lab";
 
   return "other";
 }
