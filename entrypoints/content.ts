@@ -45,7 +45,7 @@ function findReadingCompletionControl(): HTMLElement | null {
 }
 
 function findNextControl(): HTMLElement | null {
-  const exact = /^(next|continue|next lesson|next item|next activity|go to next|continue to next)$/i;
+  const exact = /^(next|continue|next lesson|next item|next activity|go to next|continue to next|next video|next reading)$/i;
   return visibleControls().find((element) => exact.test(controlLabel(element))) ?? null;
 }
 
@@ -161,8 +161,9 @@ async function automateCurrentActivity(ctx: ContentScriptContext): Promise<{ suc
       return { success: true, message: "This activity is already being handled." };
     }
     await browser.storage.local.set({ [RUN_HANDLED_KEY]: window.location.href });
-    const kind = activity?.kind ?? currentPageKind();
-    await saveRunStatus(`Processing ${activity?.title ?? document.title} (${index + 1}/${queue.length}) — ${kind}…`, index, queue.length);
+    const kind = currentIndex >= 0 ? queue[index].kind : currentPageKind();
+    const activityTitle = currentIndex >= 0 ? queue[index].title : (document.title || "current activity");
+    await saveRunStatus(`Processing ${activityTitle} (${Math.min(index + 1, queue.length)}/${queue.length}) — ${kind}…`, index, queue.length);
 
     // Reading pages can contain an audio player; handle the reading first.
     if (kind === "reading" || findReadingCompletionControl()) {
