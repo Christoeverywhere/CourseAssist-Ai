@@ -40,10 +40,22 @@ function App() {
   const [quizBusy, setQuizBusy] = useState(false);
   const [videoBusy, setVideoBusy] = useState(false);
   const [autoRunning, setAutoRunning] = useState(false);
+  const [runnerStatus, setRunnerStatus] = useState("");
   const [activeSection, setActiveSection] = useState<"course" | "quiz" | "settings">("course");
 
   useEffect(() => {
-    void browser.storage.local.get("courseAssistAutoRun").then((saved) => setAutoRunning(saved.courseAssistAutoRun === true));
+    void browser.storage.local.get(["courseAssistAutoRun", "courseAssistRunStatus"]).then((saved) => {
+      setAutoRunning(saved.courseAssistAutoRun === true);
+      const runner = saved.courseAssistRunStatus as { message?: string; completed?: number; total?: number } | undefined;
+      if (runner?.message) setRunnerStatus(runner.message);
+    });
+    const onStorageChanged = (changes: Record<string, { newValue?: unknown }>, areaName: string) => {
+      if (areaName !== "local") return;
+      if (changes.courseAssistAutoRun) setAutoRunning(changes.courseAssistAutoRun.newValue === true);
+      const value = changes.courseAssistRunStatus?.newValue as { message?: string; completed?: number; total?: number } | undefined;
+      if (value?.message) setRunnerStatus(value.message);
+    };
+    browser.storage.onChanged.addListener(onStorageChanged);
     void browser.storage.local.get(["courseAssistApiKey", "courseAssistApiKeys", "courseAssistModel", "courseAssistProvider"]).then((saved) => {
       const savedProvider = typeof saved.courseAssistProvider === "string" && AI_PROVIDERS.some((item) => item.id === saved.courseAssistProvider)
         ? saved.courseAssistProvider as AiProvider
@@ -61,6 +73,7 @@ function App() {
       setKeySaved(Boolean(storedKeys[savedProvider]));
       if (typeof saved.courseAssistModel === "string" && saved.courseAssistModel) setModel(saved.courseAssistModel);
     });
+    return () => browser.storage.onChanged.removeListener(onStorageChanged);
   }, []);
 
   async function getActiveTab() {
@@ -268,7 +281,9 @@ function App() {
           <div className="section-heading"><div><h3>Course Auto-Runner</h3><p>Fast-forward videos and complete visible readings</p></div><span className="mini-tag">{autoRunning ? "RUNNING" : "READY"}</span></div>
           <button className="primary-button video-skip-button" onClick={() => void startAutoRun()} disabled={videoBusy || autoRunning}>{videoBusy ? "Starting…" : "Start course automation"}</button>
           <button className="secondary-button" onClick={() => void stopAutoRun()} disabled={!autoRunning}>Stop automation</button>
-          <p className="inline-status">The runner seeks each visible lecture video to its final second and waits for the player to finish. On reading pages it scrolls to the bottom and clicks a visible completion control when available. It then follows Next or the next visible lecture/reading link in the course outline, including across page navigation. Expand course-outline sections before starting so their links are visible. Coursera may still require extra interaction on some activities; quizzes are not auto-submitted.</p>
+          <p className="inline-status">The runner builds an ordered queue from the visible course outline, fast-forwards each video, and processes reading pages by scrolling to the bottom and clicking Coursera’s completion control before moving on. Expand all course-outline modules before starting. It pauses on quizzes, assignments, labs or discussions rather than falsely marking them complete.</p>
+          {runnerStatus && <p className="inline-status" role="status" aria-live="polite">Runner: {runnerStatus}</p>}
+          
           <button className="secondary-button" onClick={() => void jumpVideoToEnd()} disabled={videoBusy}>Jump current video to final second</button>
         </section>
 
