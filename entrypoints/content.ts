@@ -120,7 +120,7 @@ async function automateCurrentActivity(ctx: ContentScriptContext): Promise<{ suc
   if (automationBusy) return { success: true, message: "Automation is already processing this activity." };
   automationBusy = true;
   try {
-    const saved = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY, AUTO_RUN_KEY]);
+    const saved = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY, AUTO_RUN_KEY, RUN_HANDLED_KEY]);
     if (saved[AUTO_RUN_KEY] !== true) return { success: false, message: "Automation is stopped." };
     const queue = Array.isArray(saved[RUN_QUEUE_KEY]) ? saved[RUN_QUEUE_KEY] as RunActivity[] : [];
     let index = Number(saved[RUN_INDEX_KEY] ?? 0);
