@@ -6,6 +6,7 @@ const AUTO_RUN_KEY = "courseAssistAutoRun";
 const RUN_QUEUE_KEY = "courseAssistRunQueue";
 const RUN_INDEX_KEY = "courseAssistRunIndex";
 const RUN_STATUS_KEY = "courseAssistRunStatus";
+const RUN_HANDLED_KEY = "courseAssistRunHandledUrl";
 
 type ContentScriptContext = {
   setInterval: (callback: () => void, delay: number) => unknown;
@@ -92,7 +93,7 @@ async function saveRunStatus(message: string, completed?: number, total?: number
 
 async function advanceQueue(ctx: ContentScriptContext): Promise<{ success: boolean; message: string }> {
   if (!ctx.isValid) return { success: false, message: "Extension context was reloaded." };
-  const saved = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY, AUTO_RUN_KEY]);
+  const saved = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY, AUTO_RUN_KEY, RUN_HANDLED_KEY]);
   if (saved[AUTO_RUN_KEY] !== true) return { success: false, message: "Automation stopped." };
   const queue = Array.isArray(saved[RUN_QUEUE_KEY]) ? saved[RUN_QUEUE_KEY] as RunActivity[] : [];
   const nextIndex = Number(saved[RUN_INDEX_KEY] ?? 0) + 1;
@@ -145,6 +146,10 @@ async function automateCurrentActivity(ctx: ContentScriptContext): Promise<{ suc
     }
 
     const activity = queue[index];
+    if (saved[RUN_HANDLED_KEY] === window.location.href) {
+      return { success: true, message: "This activity is already being handled." };
+    }
+    await browser.storage.local.set({ [RUN_HANDLED_KEY]: window.location.href });
     const kind = activity?.kind ?? currentPageKind();
     await saveRunStatus(`Processing ${activity?.title ?? document.title} (${index + 1}/${queue.length}) — ${kind}…`, index, queue.length);
 
@@ -224,6 +229,7 @@ async function startCourseRun(ctx: ContentScriptContext): Promise<{ success: boo
     [AUTO_RUN_KEY]: true,
     [RUN_QUEUE_KEY]: queue,
     [RUN_INDEX_KEY]: index,
+    [RUN_HANDLED_KEY]: "",
   });
   await saveRunStatus(`Starting ${queue[index].title} (${index + 1}/${queue.length})…`, index, queue.length);
   return automateCurrentActivity(ctx);
@@ -236,14 +242,14 @@ function startNavigationWatcher(ctx: ContentScriptContext): void {
         const saved = await browser.storage.local.get(AUTO_RUN_KEY);
         if (!ctx.isValid || saved[AUTO_RUN_KEY] !== true || automationBusy) return;
         // The content script is recreated on full navigation; this also covers Coursera SPA transitions.
-        const state = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY]);
+        const state = await browser.storage.local.get([RUN_QUEUE_KEY, RUN_INDEX_KEY, RUN_HANDLED_KEY]);
         const queue = Array.isArray(state[RUN_QUEUE_KEY]) ? state[RUN_QUEUE_KEY] as RunActivity[] : [];
         const index = Number(state[RUN_INDEX_KEY] ?? 0);
         const activity = queue[index];
         if (!activity) return;
         const target = new URL(activity.url);
         const here = new URL(window.location.href);
-        if (target.pathname === here.pathname) {
+        if (target.pathname === here.pathname && state[RUN_HANDLED_KEY] !== window.location.href) {
           await automateCurrentActivity(ctx);
         }
       } catch {
